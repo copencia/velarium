@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
-# Build the experimental Velarium host inside the pinned Servo workspace.
-# Arguments are passed to servo-baseline.sh (e.g. --bootstrap).
+# Build the experimental Velarium host (host/), which depends on servo 0.8.0
+# from crates.io. With --bootstrap, first installs Servo's system build
+# dependencies via the pinned upstream checkout's `mach bootstrap`.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-bash "$root/scripts/servo-baseline.sh" --skip-example "$@"
-checkout="$root/.servo-baseline"
-examples="$checkout/components/servo/examples"
-# Stage the host as a multi-file example of the servo package, so it uses the
-# upstream workspace and lockfile unchanged.
-rm -rf "$examples/velarium_host" "$examples/velarium_host.rs"
-cp -r "$root/experiments/m1/velarium_host" "$examples/velarium_host"
-cd "$checkout"
-cargo build --locked -p servo --example velarium_host
-echo "Run: $checkout/target/debug/examples/velarium_host $root/fixtures/m1/index.html"
+if [[ "${1:-}" == --bootstrap ]]; then
+  bash "$root/scripts/servo-baseline.sh" --bootstrap --skip-example
+fi
+cd "$root/host"
+cargo build --locked
+echo "Built: $root/host/target/debug/velarium-host"

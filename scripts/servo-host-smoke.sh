@@ -5,7 +5,7 @@
 # the input, a resize reaches the page, and the window closes cleanly.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-host="$root/.servo-baseline/target/debug/examples/velarium_host"
+host="$root/host/target/debug/velarium-host"
 out="$root/artifacts"
 mkdir -p "$out"
 log="$out/host.log"
@@ -32,7 +32,7 @@ wait_for() { # marker seconds
 openbox >/dev/null 2>&1 &
 wm=$!
 sleep 2
-"$host" "$root/fixtures/m1/index.html" >"$log" 2>&1 &
+"$host" --serve "https://velarium.localhost=$root/fixtures/m1" >"$log" 2>&1 &
 pid=$!
 trap 'kill "$pid" "$wm" 2>/dev/null || true' EXIT
 

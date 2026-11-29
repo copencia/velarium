@@ -1,0 +1,4 @@
+# Matches Servo v0.8.0's pinned toolchain.
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]

@@ -24,5 +24,11 @@ document.querySelector('#increment').addEventListener('click', () => {
 });
 addEventListener('resize', resize);
 resize();
+// Hooks read by the Velarium host for automated acceptance (host/src/main.rs).
+const centre = (s) => { const r = document.querySelector(s).getBoundingClientRect();
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; };
+window.velariumFixtureLayout = () => ({ increment: centre('#increment'), input: centre('#input'), devicePixelRatio });
+window.velariumFixtureReport = () => ({ count: document.querySelector('#count').textContent,
+  input: document.querySelector('#input').value, size: size.textContent, devicePixelRatio });
 </script>
 </html>
