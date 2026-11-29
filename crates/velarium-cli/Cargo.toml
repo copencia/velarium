@@ -1,0 +1,17 @@
+[package]
+name = "velarium-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "velarium"
+path = "src/main.rs"
+
+[dependencies]
+velarium-core = { path = "../velarium-core" }
+
+[lints]
+workspace = true
