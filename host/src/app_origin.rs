@@ -126,9 +126,16 @@ fn resolve(root: &Path, url: &Url) -> Option<PathBuf> {
         path.push("index.html");
     }
     // Canonicalize to resolve symlinks, then require the result to stay
-    // inside the root.
+    // inside the root. Check the resolved path for dot-files too: a symlink,
+    // or a Windows 8.3 short name such as `ENV~1` for `.env`, reaches one
+    // without any URL segment starting with a dot.
     let canonical = fs::canonicalize(&path).ok()?;
-    (canonical.starts_with(root) && canonical.is_file()).then_some(canonical)
+    let hidden = canonical
+        .strip_prefix(root)
+        .ok()?
+        .components()
+        .any(|c| c.as_os_str().to_string_lossy().starts_with('.'));
+    (!hidden && canonical.is_file()).then_some(canonical)
 }
 
 fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
@@ -258,9 +265,26 @@ mod tests {
             "https://velarium.localhost/assets/%2e%2e%2f%2e%2e%2fsecret.txt",
             "https://velarium.localhost/assets/..%5c..%5csecret.txt",
             "https://velarium.localhost/.env",
+            // The 8.3 short name of `.env` where the volume generates them.
+            "https://velarium.localhost/ENV~1",
             "https://velarium.localhost/assets//app.js",
             "https://velarium.localhost/missing.html",
             "https://velarium.localhost/assets",
+        ] {
+            assert_eq!(get(&apps, url), Some(StatusCode::NOT_FOUND), "{url}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_cannot_reach_hidden_or_outside_files() {
+        use std::os::unix::fs::symlink;
+        let (dir, apps) = fixture();
+        symlink(dir.join("app/.env"), dir.join("app/env.txt")).unwrap();
+        symlink(dir.join("secret.txt"), dir.join("app/secret.txt")).unwrap();
+        for url in [
+            "https://velarium.localhost/env.txt",
+            "https://velarium.localhost/secret.txt",
         ] {
             assert_eq!(get(&apps, url), Some(StatusCode::NOT_FOUND), "{url}");
         }

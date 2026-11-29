@@ -29,7 +29,7 @@ const frameResult = new Promise((resolve) => {
     if (e.data?.ready) frameEl.contentWindow.postMessage({ token: results.session }, UNTRUSTED);
     else if (e.data?.result) resolve(e.data.result);
   });
-  setTimeout(() => resolve({ timeout: true }), 15000);
+  setTimeout(() => resolve({ timeout: true }), 30000);
 });
 let frameEl;
 
@@ -51,10 +51,19 @@ async function main() {
   const forged = createClient({ transport: createHostTransport(), session: "0".repeat(64), timeoutMs: 5000 });
   results.forged = await code(forged.invoke("velarium.runtime.info", {}));
 
+  // Same-document navigations keep the origin, so they must keep the session.
+  location.hash = "same-document";
+  history.pushState(null, "", "/?pushed");
+  await new Promise((r) => setTimeout(r, 500));
+  results.sameDocumentNavigation = await code(client.invoke("velarium.runtime.info", {}));
+
   frameEl = document.createElement("iframe");
   frameEl.src = UNTRUSTED + "/frame.html";
   document.body.append(frameEl);
   results.frame = await frameResult;
+  // The frame tried to handshake through no-cors subresources, a worker and
+  // a nested navigation. Any success would have revoked this session.
+  results.afterFrame = await code(client.invoke("velarium.runtime.info", {}));
 }
 
 main()

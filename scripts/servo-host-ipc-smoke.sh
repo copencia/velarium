@@ -6,7 +6,12 @@
 #   - the top-level document gets a session and a granted call succeeds;
 #   - an unknown command is not_permitted; a forged token is invalid_session;
 #   - the cross-origin frame is refused a session, and a token passed to it
-#     by the parent is invalid_session from the frame's origin.
+#     by the parent is invalid_session from the frame's origin;
+#   - same-document navigations (hash, pushState) keep the session;
+#   - the frame's no-cors subresources (img, script, link, CSS, beacon), a
+#     nested navigation and a dedicated worker get no session: the worker is
+#     refused and its stolen token is invalid_session, and the parent's
+#     session still works afterwards (any handshake would have revoked it).
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 host="$root/host/target/debug/velarium-host"
@@ -72,6 +77,11 @@ jq -e '
   and .forged == "invalid_session"
   and .frame.handshake == "denied 403"
   and .frame.stolenToken == "invalid_session"
+  and .sameDocumentNavigation == "ok"
+  and .frame.noCors.img_session == "error" and .frame.noCors.img_call == "error"
+  and .frame.worker.handshake == "denied 403"
+  and .frame.worker.stolenToken == "invalid_session"
+  and .afterFrame == "ok"
   and (has("error") | not)
 ' <<<"$report" >/dev/null || fail "report did not match expectations"
-echo "IPC smoke passed: session, granted call, deny-by-default, forged token and cross-origin frame verified."
+echo "IPC smoke passed: session, granted call, deny-by-default, forged token, same-document navigation, cross-origin frame, no-cors subresources and worker verified."

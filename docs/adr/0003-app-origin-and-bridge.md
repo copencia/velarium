@@ -46,7 +46,12 @@ The `Servo host experimental` workflow runs `scripts/servo-host-ipc-smoke.sh`, w
 
 ## Consequences and limits
 
-- **Attestation is only as strong as Servo's process model.** Servo runs content in-process by default. A page script cannot set `Request::origin`, but a memory-corruption exploit in the content process could. ADR 0002's renderer-compromise goal therefore depends on Servo's multiprocess mode and on Servo enforcing the initiator origin in the network process. Verifying that is an M6 review item.
+- **Attestation holds against script, not against a compromised renderer.** This was verified from source in [security review 0001](../security/0001-bridge-attestation-review.md). A page script cannot set `Request::origin` or `target_webview_id`. A memory-corruption exploit can, in both process modes:
+  - in single-process mode, the default, content shares the host's address space;
+  - in multiprocess mode, the content process builds the request, and the network side does not check its origin or webview against the sender (`components/net/resource_thread.rs:844` in Servo 0.8.0).
+
+  ADR 0002's renderer-compromise goal is therefore not met on Servo 0.8.0. Treat granted capabilities as reachable by any content-process code in the webview.
+- **App serving covers every load.** Loads without a webview, such as a service worker's, reach `ServoDelegate::load_web_resource`. The host answers those from the same mounts. Dot-files are refused on the resolved path as well as the URL, which also covers symlinks and Windows 8.3 short names.
 - **No CSP is applied to served apps yet.** One should be added per app at packaging time (M5).
 - **The SDK owns the transport and handshake.** `connectToHost()` in `sdk/typescript` performs the handshake and sends calls over the bridge. The IPC fixture uses it, and its hostile frame still uses raw `fetch`. This is a convenience for app code. The host does not rely on it: anything a page can do with the SDK, it can do with raw `fetch`, and the host checks every request as if it came from raw `fetch`.
 - **Query strings are ignored when serving files**, and there is no range or streaming support. That is acceptable for application bundles. Revisit it for media.
