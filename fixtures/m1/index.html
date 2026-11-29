@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Velarium M1 fixture</title>
+<style>
+body { font: 18px system-ui, sans-serif; margin: 2rem; background: #eef2ff; color: #172554; }
+main { display: grid; gap: 1rem; max-width: 40rem; }
+button, input { font: inherit; padding: .5rem; }
+</style>
+<main>
+<h1>Velarium renderer fixture</h1>
+<label>Keyboard input <input id="input" autocomplete="off"></label>
+<button id="increment">Increment</button>
+<output id="count" aria-live="polite">0</output>
+<output id="size"></output>
+</main>
+<script>
+let count = 0;
+const size = document.querySelector('#size');
+function resize() { size.textContent = innerWidth + ' × ' + innerHeight; }
+document.querySelector('#increment').addEventListener('click', () => {
+  document.querySelector('#count').textContent = String(++count);
+});
+addEventListener('resize', resize);
+resize();
+</script>
+</html>
