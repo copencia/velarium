@@ -112,16 +112,23 @@ m1)
   sleep 1
   system_events "keystroke \"$text\"" >/dev/null || fail "keystrokes failed"
   sleep 1
-  # The window frame includes the title bar; the page gets the content area.
-  system_events "set size of window 1 to {1000, $((700 + tb))}" >/dev/null || fail "resize failed"
+  # Shrink the existing window so the requested frame fits even on small CI displays.
+  # The frame includes the title bar; the page gets the content area.
+  target_w=$((ww - 120))
+  target_h=$((wh - tb - 100))
+  [[ "$target_w" -ge 400 && "$target_h" -ge 300 ]] || fail "initial window too small for resize test"
+  expected_size="$target_w × $target_h"
+  system_events "set size of window 1 to {$target_w, $((target_h + tb))}" >/dev/null || fail "resize failed"
   sleep 3
+  window_bounds
+  echo "resized frame: ${ww}x$wh; expected viewport: $expected_size"
   screencapture -x "$out/fixture.png" || echo "screenshot failed (non-fatal)"
   close_and_wait
   dom="$(grep -m1 '^VELARIUM_DOM ' "$log" | cut -d' ' -f2-)"
   [[ -n "$dom" ]] || fail "no DOM report"
   echo "dom: $dom"
-  jq -e --arg text "$text" '.count == "1" and .input == $text and .size == "1000 × 700"' <<<"$dom" >/dev/null \
-    || fail "DOM did not match: expected count 1, input \"$text\", size 1000 × 700"
+  jq -e --arg text "$text" --arg size "$expected_size" '.count == "1" and .input == $text and .size == $size' <<<"$dom" >/dev/null \
+    || fail "DOM did not match: expected count 1, input \"$text\", size $expected_size"
   echo "M1 smoke passed: paint, mouse click, keyboard text, resize and clean exit verified via DOM."
   ;;
 ipc)
