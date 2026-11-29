@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Untrusted frame</title>
+<script type="module">
+// Hostile cross-origin frame: raw fetches, no SDK. It must not get a session,
+// and a token passed to it by the parent must not work from this origin.
+const PARENT = "https://velarium.localhost";
+function b64url(text) {
+  let binary = "";
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+let handshake;
+try {
+  const r = await fetch("velarium://host/session");
+  handshake = r.ok ? "granted" : "denied " + r.status;
+} catch (e) {
+  handshake = "error " + e;
+}
+addEventListener("message", async (e) => {
+  if (e.origin !== PARENT || !e.data?.token) return;
+  const message = JSON.stringify({ v: 1, id: 1, session: e.data.token, cmd: "velarium.runtime.info", payload: {} });
+  let stolenToken;
+  try {
+    const body = await (await fetch("velarium://host/call/" + b64url(message))).json();
+    stolenToken = body.error ? body.error.code : "ok";
+  } catch (err) {
+    stolenToken = "error " + err;
+  }
+  parent.postMessage({ result: { handshake, stolenToken } }, PARENT);
+});
+parent.postMessage({ ready: true }, PARENT);
+</script>

@@ -1,0 +1,33 @@
+[package]
+name = "velarium-host"
+version = "0.1.0"
+edition = "2021"
+# main.rs and keyutils.rs are adapted from Servo (MPL-2.0); app_origin.rs and
+# bridge.rs are original Velarium code.
+license = "MPL-2.0 AND (MIT OR Apache-2.0)"
+repository = "https://github.com/copencia/velarium"
+description = "Experimental native Velarium host embedding Servo"
+publish = false
+
+# A separate workspace: Servo's dependency graph stays out of the main
+# workspace and its six-platform CI.
+[workspace]
+
+[[bin]]
+name = "velarium-host"
+path = "src/main.rs"
+
+[dependencies]
+servo = "=0.8.0"
+# Only for matching `Request::origin`; same release as servo.
+servo-net-traits = "=0.8.0"
+velarium-ipc = { path = "../crates/velarium-ipc" }
+base64 = "0.22"
+euclid = "0.22"
+http = "1"
+keyboard-types = "0.8"
+percent-encoding = "2"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
+tokio = { version = "1", features = ["sync"] }
+url = "2"
+winit = "0.30.13"

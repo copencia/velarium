@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Velarium IPC fixture</title>
+<style>
+body { font: 16px system-ui, sans-serif; margin: 2rem; background: #f0fdf4; color: #14532d; }
+pre { background: #fff; padding: 1rem; border: 1px solid #bbf7d0; white-space: pre-wrap; }
+iframe { width: 1px; height: 1px; border: 0; }
+</style>
+<h1>Velarium IPC fixture</h1>
+<p>Exercises the host bridge with the real SDK. The title becomes <code>done</code> when finished.</p>
+<pre id="out">running…</pre>
+<script type="module">
+// The SDK is copied into ./sdk/ by scripts/servo-host-ipc-smoke.sh.
+import { createClient } from "/sdk/index.js";
+
+const UNTRUSTED = "https://untrusted.velarium.localhost";
+const results = {};
+window.velariumFixtureReport = () => results;
+
+function b64url(text) {
+  let binary = "";
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+// Transport for the velarium: bridge (ADR 0003): one GET per message.
+function hostTransport() {
+  let listener = null;
+  return {
+    send(message) {
+      fetch("velarium://host/call/" + b64url(message))
+        .then((r) => r.text())
+        .then((text) => listener?.(text))
+        .catch(() => {});
+    },
+    subscribe(l) { listener = l; return () => { listener = null; }; },
+  };
+}
+
+async function code(promise) {
+  try { await promise; return "ok"; } catch (e) { return e.code ?? String(e); }
+}
+
+// Listen before the frame exists so its first message is not missed.
+const frameResult = new Promise((resolve) => {
+  addEventListener("message", (e) => {
+    if (e.origin !== UNTRUSTED) return;
+    if (e.data?.ready) frameEl.contentWindow.postMessage({ token: results.session }, UNTRUSTED);
+    else if (e.data?.result) resolve(e.data.result);
+  });
+  setTimeout(() => resolve({ timeout: true }), 15000);
+});
+let frameEl;
+
+async function main() {
+  const handshake = await fetch("velarium://host/session");
+  results.handshake = handshake.ok ? "ok" : "status " + handshake.status;
+  if (!handshake.ok) return;
+  const { session } = await handshake.json();
+  results.session = session;
+
+  const client = createClient({ transport: hostTransport(), session, timeoutMs: 5000 });
+  results.info = await client.invoke("velarium.runtime.info", {});
+  results.unknown = await code(client.invoke("app.orders.read", {}));
+
+  const forged = createClient({ transport: hostTransport(), session: "0".repeat(64), timeoutMs: 5000 });
+  results.forged = await code(forged.invoke("velarium.runtime.info", {}));
+
+  frameEl = document.createElement("iframe");
+  frameEl.src = UNTRUSTED + "/frame.html";
+  document.body.append(frameEl);
+  results.frame = await frameResult;
+}
+
+main()
+  .catch((e) => { results.error = String(e); })
+  .finally(() => {
+    const { session, ...shown } = results;
+    document.querySelector("#out").textContent = JSON.stringify(shown, null, 2);
+    delete results.session;
+    document.title = "done";
+  });
+</script>
+</html>
