@@ -1,0 +1,38 @@
+name: SPA fixture
+on:
+  pull_request:
+    paths:
+      - 'fixtures/m2/**'
+      - '.github/workflows/spa-fixture.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'fixtures/m2/**'
+      - '.github/workflows/spa-fixture.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: fixtures/m2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - run: |
+          test -s dist/index.html
+          test -s dist/fixture.json
+          test -n "$(find dist/assets -name '*.js' -type f -print -quit)"
+      - name: Retain lockfile for review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m2-lockfile
+          path: fixtures/m2/package-lock.json
+          if-no-files-found: error
+          retention-days: 7

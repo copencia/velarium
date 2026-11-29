@@ -1,0 +1,4 @@
+body { font: 18px system-ui, sans-serif; background: #eef2ff; color: #172554; }
+main { display: grid; gap: 1rem; max-width: 42rem; margin: 2rem auto; padding: 1rem; }
+input, button { font: inherit; }
+a:focus-visible, input:focus-visible, button:focus-visible { outline: 3px solid #2563eb; }
