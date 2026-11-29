@@ -15,11 +15,12 @@ for arg in "$@"; do
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
-# Linux x86-64 (M1) and Linux ARM64 (M3) are the only targets built so far.
+# Linux x86-64 (M1), Linux ARM64 and macOS on both architectures (M3). Apple
+# silicon reports arm64.
 case "$(uname -s)/$(uname -m)" in
-  Linux/x86_64 | Linux/aarch64) ;;
+  Linux/x86_64 | Linux/aarch64 | Darwin/arm64 | Darwin/x86_64) ;;
   *)
-    echo "Servo baseline supports Linux x86-64 and Linux aarch64 only (got $(uname -s) $(uname -m))" >&2
+    echo "Servo baseline supports Linux x86-64/aarch64 and macOS arm64/x86-64 only (got $(uname -s) $(uname -m))" >&2
     exit 2
     ;;
 esac
@@ -33,7 +34,8 @@ git -C "$checkout" checkout -q --detach FETCH_HEAD
 test "$(git -C "$checkout" rev-parse HEAD)" = "$revision"
 cd "$checkout"
 if $bootstrap; then
-  # Same flags as upstream CI; --yes makes apt-get non-interactive.
+  # Same flags as upstream CI. On Linux --yes makes apt-get non-interactive; on
+  # macOS bootstrap runs `brew bundle` and --yes lets it install GStreamer via sudo.
   ./mach bootstrap --yes --skip-lints --skip-nextest
 fi
 if $example; then
