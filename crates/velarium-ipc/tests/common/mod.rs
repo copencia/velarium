@@ -77,7 +77,7 @@ pub fn fixture(limits: Limits) -> (Dispatcher, SessionTable, SessionToken) {
         .unwrap();
     dispatcher.register_runtime_info().unwrap();
     let mut sessions = SessionTable::new();
-    let token = sessions.open(WEBVIEW, origin(APP));
+    let token = sessions.open(WEBVIEW, origin(APP)).unwrap();
     (dispatcher, sessions, token)
 }
 

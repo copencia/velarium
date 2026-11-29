@@ -24,6 +24,7 @@ export const HOST_ERROR_CODES = [
 /** Error codes raised by this client without contacting the host. */
 export const CLIENT_ERROR_CODES = [
   "invalid_command",
+  "invalid_payload",
   "message_too_large",
   "too_many_pending",
   "timeout",
@@ -167,6 +168,14 @@ interface Pending {
 
 const encoder = new TextEncoder();
 
+/** Largest delay setTimeout honours; larger values, Infinity and NaN fire immediately. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+function clampTimeout(ms: number): number {
+  if (Number.isNaN(ms)) return 0;
+  return Math.min(Math.max(ms, 0), MAX_TIMEOUT_MS);
+}
+
 export function createClient<M extends CommandMap = BuiltinCommands>(options: ClientOptions): Client<M> {
   const timeoutDefault = options.timeoutMs ?? 10_000;
   const maxPending = options.maxPending ?? 64;
@@ -196,7 +205,15 @@ export function createClient<M extends CommandMap = BuiltinCommands>(options: Cl
     if (invokeOptions.signal?.aborted) return fail("aborted", "The request was aborted.");
 
     const id = nextId;
-    const message = encodeRequest(id, options.session, command, payload);
+    let message: string;
+    try {
+      // A payload that cannot be represented as JSON (undefined, a function,
+      // a BigInt or a cycle) would otherwise throw or silently drop the field.
+      if (JSON.stringify(payload) === undefined) throw new TypeError("not JSON");
+      message = encodeRequest(id, options.session, command, payload);
+    } catch {
+      return fail("invalid_payload", "The request payload cannot be sent as JSON.");
+    }
     if (encoder.encode(message).byteLength > maxBytes) {
       return fail("message_too_large", "The request exceeds the allowed size.");
     }
@@ -207,7 +224,7 @@ export function createClient<M extends CommandMap = BuiltinCommands>(options: Cl
       const onAbort = () => settle(() => reject(new VelariumError("aborted", "The request was aborted.", true)));
       const timer = setTimeout(
         () => settle(() => reject(new VelariumError("timeout", "The host did not respond in time.", true))),
-        invokeOptions.timeoutMs ?? timeoutDefault,
+        clampTimeout(invokeOptions.timeoutMs ?? timeoutDefault),
       );
       function settle(action: () => void) {
         if (!pending.delete(id)) return;

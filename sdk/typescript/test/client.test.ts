@@ -198,3 +198,28 @@ test("prototype keys in host payloads stay inert", async () => {
   await call;
   assert.equal(({} as Record<string, unknown>).polluted, undefined);
 });
+
+test("payloads that cannot be JSON reject instead of throwing", async () => {
+  const t = fakeTransport();
+  const client = createClient<{ "example.any": { request: unknown; response: unknown } }>({
+    transport: t.transport,
+    session: "tok",
+  });
+  const cyclic: Record<string, unknown> = {};
+  cyclic.self = cyclic;
+  for (const payload of [undefined, () => 1, 10n, cyclic]) {
+    const call = client.invoke("example.any", payload);
+    assert.ok(call instanceof Promise);
+    await assert.rejects(call, (e: VelariumError) => e.code === "invalid_payload" && e.local);
+  }
+  assert.equal(t.sent.length, 0);
+});
+
+test("an infinite timeout waits instead of firing immediately", async () => {
+  const t = fakeTransport();
+  const client = createClient<AppCommands>({ transport: t.transport, session: "tok" });
+  const call = client.invoke("example.echo", { text: "x" }, { timeoutMs: Infinity });
+  await new Promise((r) => setTimeout(r, 20));
+  t.reply(JSON.stringify({ v: 1, id: 1, ok: { text: "x" } }));
+  assert.deepEqual(await call, { text: "x" });
+});

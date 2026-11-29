@@ -38,4 +38,4 @@ pub use error::ErrorCode;
 pub use limits::Limits;
 pub use name::{NameError, PROHIBITED_NAMESPACES, RESERVED_NAMESPACE};
 pub use origin::{Origin, OriginError};
-pub use session::{SessionTable, SessionToken, WebViewId};
+pub use session::{SessionError, SessionTable, SessionToken, WebViewId};

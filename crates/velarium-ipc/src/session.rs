@@ -18,15 +18,15 @@ pub struct SessionToken(String);
 impl SessionToken {
     const BYTES: usize = 32;
 
-    fn generate() -> SessionToken {
+    fn generate() -> Result<SessionToken, SessionError> {
         let mut bytes = [0u8; Self::BYTES];
-        getrandom::fill(&mut bytes).expect("operating system random source unavailable");
+        getrandom::fill(&mut bytes).map_err(|_| SessionError::RandomUnavailable)?;
         let mut hex = String::with_capacity(Self::BYTES * 2);
         for b in bytes {
             hex.push(char::from(b"0123456789abcdef"[usize::from(b >> 4)]));
             hex.push(char::from(b"0123456789abcdef"[usize::from(b & 0x0f)]));
         }
-        SessionToken(hex)
+        Ok(SessionToken(hex))
     }
 
     /// The value to inject into the document.
@@ -40,6 +40,21 @@ impl fmt::Debug for SessionToken {
         f.write_str("SessionToken(..)")
     }
 }
+
+/// Why a session could not be opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionError {
+    /// The operating system random source failed. The webview has no session.
+    RandomUnavailable,
+}
+
+impl fmt::Display for SessionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("operating system random source unavailable")
+    }
+}
+
+impl std::error::Error for SessionError {}
 
 struct Session {
     origin: Origin,
@@ -62,8 +77,16 @@ impl SessionTable {
         SessionTable::default()
     }
 
-    pub fn open(&mut self, webview: WebViewId, origin: Origin) -> SessionToken {
-        let token = SessionToken::generate();
+    /// Opens a session for the document just committed in `webview`. The
+    /// previous session is revoked first, so it stays revoked even if this
+    /// fails.
+    pub fn open(
+        &mut self,
+        webview: WebViewId,
+        origin: Origin,
+    ) -> Result<SessionToken, SessionError> {
+        self.sessions.remove(&webview);
+        let token = SessionToken::generate()?;
         self.sessions.insert(
             webview,
             Session {
@@ -71,7 +94,7 @@ impl SessionTable {
                 token: token.clone(),
             },
         );
-        token
+        Ok(token)
     }
 
     pub fn close(&mut self, webview: WebViewId) {
@@ -108,8 +131,8 @@ mod tests {
 
     #[test]
     fn tokens_are_random_hex() {
-        let a = SessionToken::generate();
-        let b = SessionToken::generate();
+        let a = SessionToken::generate().unwrap();
+        let b = SessionToken::generate().unwrap();
         assert_eq!(a.as_str().len(), 64);
         assert!(a.as_str().bytes().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(a, b);
@@ -120,7 +143,7 @@ mod tests {
     fn binds_webview_origin_and_token() {
         let mut table = SessionTable::new();
         let app = origin("https://app.example");
-        let token = table.open(WebViewId(1), app.clone());
+        let token = table.open(WebViewId(1), app.clone()).unwrap();
         assert!(table.validate(WebViewId(1), &app, token.as_str()));
         assert!(!table.validate(WebViewId(2), &app, token.as_str()));
         assert!(!table.validate(
@@ -136,8 +159,8 @@ mod tests {
     fn navigation_revokes_previous_session() {
         let mut table = SessionTable::new();
         let app = origin("https://app.example");
-        let first = table.open(WebViewId(1), app.clone());
-        let second = table.open(WebViewId(1), app.clone());
+        let first = table.open(WebViewId(1), app.clone()).unwrap();
+        let second = table.open(WebViewId(1), app.clone()).unwrap();
         assert!(!table.validate(WebViewId(1), &app, first.as_str()));
         assert!(table.validate(WebViewId(1), &app, second.as_str()));
         table.close(WebViewId(1));

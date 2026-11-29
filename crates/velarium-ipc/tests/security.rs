@@ -16,7 +16,7 @@ fn empty_policy_denies_every_command_including_builtins() {
         .unwrap();
     dispatcher.register_runtime_info().unwrap();
     let mut sessions = SessionTable::new();
-    let token = sessions.open(WEBVIEW, origin(APP));
+    let token = sessions.open(WEBVIEW, origin(APP)).unwrap();
     for (cmd, payload) in [
         ("example.echo", r#"{"text":"x"}"#),
         ("velarium.runtime.info", "{}"),
@@ -37,7 +37,7 @@ fn grants_do_not_leak_to_other_origins() {
     // A second webview legitimately showing another origin, with its own session.
     let other = WebViewId(2);
     let evil = origin("https://evil.example");
-    let token = sessions.open(other, evil.clone());
+    let token = sessions.open(other, evil.clone()).unwrap();
     let out = dispatcher.dispatch(
         &sessions,
         other,
@@ -51,7 +51,7 @@ fn grants_do_not_leak_to_other_origins() {
 fn token_is_bound_to_its_webview() {
     let (dispatcher, mut sessions, app_token) = fixture(Limits::DEFAULT);
     let other = WebViewId(2);
-    sessions.open(other, origin(APP));
+    sessions.open(other, origin(APP)).unwrap();
     // Same origin, but a token stolen from webview 1 is not valid in webview 2.
     let out = dispatcher.dispatch(
         &sessions,
@@ -79,7 +79,7 @@ fn token_is_bound_to_the_attested_origin() {
 #[test]
 fn navigation_revokes_tokens() {
     let (dispatcher, mut sessions, old) = fixture(Limits::DEFAULT);
-    let new = sessions.open(WEBVIEW, origin(APP));
+    let new = sessions.open(WEBVIEW, origin(APP)).unwrap();
     let msg = |t: &str| request(t, 1, "example.echo", r#"{"text":"x"}"#);
     assert_eq!(
         error_code(&dispatcher.dispatch(&sessions, WEBVIEW, &origin(APP), &msg(old.as_str()))),
@@ -189,7 +189,7 @@ fn oversized_responses_become_internal_errors() {
         .register::<Big, _>(|_, _| Ok("x".repeat(1000)))
         .unwrap();
     let mut sessions = SessionTable::new();
-    let token = sessions.open(WEBVIEW, origin(APP));
+    let token = sessions.open(WEBVIEW, origin(APP)).unwrap();
     let out = dispatcher.dispatch(
         &sessions,
         WEBVIEW,
@@ -217,7 +217,7 @@ fn handler_panics_are_contained_and_not_leaked() {
         .register::<Panic, _>(|_, _| panic!("secret internal detail C:\\keys"))
         .unwrap();
     let mut sessions = SessionTable::new();
-    let token = sessions.open(WEBVIEW, origin(APP));
+    let token = sessions.open(WEBVIEW, origin(APP)).unwrap();
     let out = dispatcher.dispatch(
         &sessions,
         WEBVIEW,
@@ -238,7 +238,7 @@ fn handler_error_messages_are_bounded() {
         .register::<Fail, _>(|_, _| Err(velarium_ipc::CommandError::new("é".repeat(10_000))))
         .unwrap();
     let mut sessions = SessionTable::new();
-    let token = sessions.open(WEBVIEW, origin(APP));
+    let token = sessions.open(WEBVIEW, origin(APP)).unwrap();
     let out = parse(&dispatcher.dispatch(
         &sessions,
         WEBVIEW,
@@ -278,7 +278,7 @@ fn handlers_receive_the_attested_caller() {
         })
         .unwrap();
     let mut sessions = SessionTable::new();
-    let token = sessions.open(WEBVIEW, origin(APP));
+    let token = sessions.open(WEBVIEW, origin(APP)).unwrap();
     let out = parse(&dispatcher.dispatch(
         &sessions,
         WEBVIEW,
@@ -377,4 +377,18 @@ fn arbitrary_bytes_never_panic_and_always_yield_json() {
         assert_eq!(out["v"], 1);
         assert!(out.get("ok").is_some() ^ out.get("error").is_some());
     }
+}
+
+#[test]
+fn reopening_a_session_never_leaves_the_old_token_valid() {
+    let (dispatcher, mut sessions, old) = fixture(Limits::DEFAULT);
+    // open() revokes before generating, so even a failed reopen fails closed.
+    let _ = sessions.open(WEBVIEW, origin("https://other.example"));
+    let out = dispatcher.dispatch(
+        &sessions,
+        WEBVIEW,
+        &origin(APP),
+        &request(old.as_str(), 1, "example.echo", r#"{"text":"x"}"#),
+    );
+    assert_eq!(error_code(&out), "invalid_session");
 }
