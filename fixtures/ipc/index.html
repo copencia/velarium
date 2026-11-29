@@ -12,31 +12,11 @@ iframe { width: 1px; height: 1px; border: 0; }
 <pre id="out">running…</pre>
 <script type="module">
 // The SDK is copied into ./sdk/ by scripts/servo-host-ipc-smoke.sh.
-import { createClient } from "/sdk/index.js";
+import { connectToHost, createClient, createHostTransport } from "/sdk/index.js";
 
 const UNTRUSTED = "https://untrusted.velarium.localhost";
 const results = {};
 window.velariumFixtureReport = () => results;
-
-function b64url(text) {
-  let binary = "";
-  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
-
-// Transport for the velarium: bridge (ADR 0003): one GET per message.
-function hostTransport() {
-  let listener = null;
-  return {
-    send(message) {
-      fetch("velarium://host/call/" + b64url(message))
-        .then((r) => r.text())
-        .then((text) => listener?.(text))
-        .catch(() => {});
-    },
-    subscribe(l) { listener = l; return () => { listener = null; }; },
-  };
-}
 
 async function code(promise) {
   try { await promise; return "ok"; } catch (e) { return e.code ?? String(e); }
@@ -54,17 +34,21 @@ const frameResult = new Promise((resolve) => {
 let frameEl;
 
 async function main() {
-  const handshake = await fetch("velarium://host/session");
-  results.handshake = handshake.ok ? "ok" : "status " + handshake.status;
-  if (!handshake.ok) return;
-  const { session } = await handshake.json();
-  results.session = session;
+  let client;
+  try {
+    client = await connectToHost({ timeoutMs: 5000 });
+  } catch (e) {
+    results.handshake = e.status !== undefined ? "status " + e.status : e.code ?? String(e);
+    return;
+  }
+  results.handshake = "ok";
+  // Kept only to hand to the hostile frame below; never shown in the report.
+  results.session = client.session;
 
-  const client = createClient({ transport: hostTransport(), session, timeoutMs: 5000 });
   results.info = await client.invoke("velarium.runtime.info", {});
   results.unknown = await code(client.invoke("app.orders.read", {}));
 
-  const forged = createClient({ transport: hostTransport(), session: "0".repeat(64), timeoutMs: 5000 });
+  const forged = createClient({ transport: createHostTransport(), session: "0".repeat(64), timeoutMs: 5000 });
   results.forged = await code(forged.invoke("velarium.runtime.info", {}));
 
   frameEl = document.createElement("iframe");
