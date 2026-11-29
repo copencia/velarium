@@ -1,8 +1,9 @@
 name: Servo host experimental
-# Builds the experimental Velarium host (host/, servo 0.8.0 from crates.io),
-# runs its unit tests, and runs the M1, IPC and M2 (React SPA) acceptance smoke
-# tests under Xvfb. Runs on pull requests that touch the host or what it depends on, and
-# on demand once this file is on the default branch.
+# Builds the experimental Velarium host (host/, servo 0.8.0 from crates.io)
+# natively on Linux x86-64 and Linux ARM64 (M3), runs its unit tests, and runs
+# the M1, IPC and M2 (React SPA) acceptance smoke tests under Xvfb on each.
+# Runs on pull requests that touch the host or what it depends on, and on
+# demand once this file is on the default branch.
 on:
   workflow_dispatch:
   pull_request:
@@ -22,8 +23,20 @@ concurrency:
   cancel-in-progress: true
 jobs:
   linux:
-    runs-on: ubuntu-24.04
+    name: linux (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
+    strategy:
+      # One architecture failing must not cancel the other's evidence.
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          # Native build; upstream Servo builds its aarch64 release the same way
+          # on GitHub's arm runners (.github/workflows/linux-arm64.yml).
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
     env:
       # Debug info is not needed for the smoke tests and dominates disk use.
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -37,7 +50,9 @@ jobs:
           tool-cache: false
           large-packages: false
           swap-storage: false
-      # Upstream Servo CI pins LLVM 20.1 and points bindgen at it.
+      # Upstream Servo CI pins LLVM 20.1 and points bindgen at it. The pinned
+      # action ships both Linux X64 and ARM64 LLVM 20.1 assets (assets.json)
+      # and picks one from the runner's architecture.
       - name: Install LLVM and Clang
         uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
         with:
@@ -85,9 +100,11 @@ jobs:
           sccache --show-stats | tee artifacts/sccache.txt
           {
             df -h /
+            du -sh host/target
             (cd host && rustc -vV)
             "$LLVM_PATH/bin/clang" --version | head -n1
             uname -a
+            uname -m
             nproc
             free -h
           } | tee artifacts/environment.txt
@@ -110,6 +127,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: servo-host-evidence
+          name: servo-host-evidence-${{ matrix.arch }}
           path: artifacts/
           retention-days: 14

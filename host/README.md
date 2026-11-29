@@ -25,7 +25,7 @@ The `Servo host experimental` workflow runs three smoke tests under Xvfb with op
 - `scripts/servo-host-ipc-smoke.sh` (ADR 0003) checks the session handshake, a granted call, deny-by-default, a forged token, and a hostile cross-origin frame.
 - `scripts/servo-host-m2-smoke.sh` (M2) builds the React 19 + Vite fixture in `fixtures/m2` and serves the build at `https://velarium.localhost`. It checks the initial Home view, a click to Details, history back and forward, focus and typing in the input, an Enter submit, localStorage after a reload, a same-origin JSON fetch, and CSS grid and system font styles. The host has no back/forward or reload input, so the fixture's hooks call `history.back()`, `history.forward()` and `location.reload()` themselves. See `fixtures/m2/README.md`.
 
-Evidence is uploaded as `servo-host-evidence`. M1 also needs one interactive run on real hardware.
+Evidence is uploaded per architecture as `servo-host-evidence-x86_64` and `servo-host-evidence-aarch64`. M1 also needs one interactive run on real hardware.
 
 ## Known limits
 

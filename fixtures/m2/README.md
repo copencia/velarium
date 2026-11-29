@@ -31,4 +31,4 @@ The page loads its bundle as a module script with `crossorigin`. The host serves
 | Same-origin fetch | The Fetch output reads `ok` from `fixture.json`. |
 | CSS grid and system font | `getComputedStyle` reports `main` as `display: grid` with a 16px row gap. The body font is `system-ui, sans-serif` at 18px, and the heading has a non-zero size. Which face rendered is only visible in the screenshot. |
 
-The smoke test saves the report (`m2-report.json`), a screenshot (`m2-fixture.png`) and the host log in the `servo-host-evidence` artifact. History API routing (non-hash) and bundled font coverage are follow-ups.
+The smoke test saves the report (`m2-report.json`), a screenshot (`m2-fixture.png`) and the host log in the per-architecture `servo-host-evidence-<arch>` artifact (`x86_64`, `aarch64`). History API routing (non-hash) and bundled font coverage are follow-ups.

@@ -15,10 +15,14 @@ for arg in "$@"; do
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
-if [[ "$(uname -s)" != Linux || "$(uname -m)" != x86_64 ]]; then
-  echo "M1 baseline targets Linux x86-64" >&2
-  exit 2
-fi
+# Linux x86-64 (M1) and Linux ARM64 (M3) are the only targets built so far.
+case "$(uname -s)/$(uname -m)" in
+  Linux/x86_64 | Linux/aarch64) ;;
+  *)
+    echo "Servo baseline supports Linux x86-64 and Linux aarch64 only (got $(uname -s) $(uname -m))" >&2
+    exit 2
+    ;;
+esac
 if [[ ! -d "$checkout/.git" ]]; then
   git init -q "$checkout"
   git -C "$checkout" remote add origin https://github.com/servo/servo.git
