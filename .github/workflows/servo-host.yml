@@ -1,7 +1,7 @@
 name: Servo host experimental
 # Builds the experimental Velarium host (host/, servo 0.8.0 from crates.io),
-# runs its unit tests, and runs the M1 and IPC acceptance smoke tests under
-# Xvfb. Runs on pull requests that touch the host or what it depends on, and
+# runs its unit tests, and runs the M1, IPC and M2 (React SPA) acceptance smoke
+# tests under Xvfb. Runs on pull requests that touch the host or what it depends on, and
 # on demand once this file is on the default branch.
 on:
   workflow_dispatch:
@@ -11,6 +11,7 @@ on:
       - 'crates/velarium-ipc/**'
       - 'sdk/typescript/**'
       - 'fixtures/m1/**'
+      - 'fixtures/m2/**'
       - 'fixtures/ipc/**'
       - 'scripts/servo-*.sh'
       - '.github/workflows/servo-host.yml'
@@ -100,6 +101,11 @@ jobs:
           set -o pipefail
           xvfb-run -a -s '-screen 0 1280x1024x24' bash scripts/servo-host-ipc-smoke.sh 2>&1 \
             | tee artifacts/ipc-smoke.log
+      - name: M2 React SPA acceptance smoke test
+        run: |
+          set -o pipefail
+          xvfb-run -a -s '-screen 0 1280x1024x24' bash scripts/servo-host-m2-smoke.sh 2>&1 \
+            | tee artifacts/m2-smoke.log
       - name: Retain evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
