@@ -23,6 +23,8 @@ cargo test --workspace --locked
 cargo run -p velarium-cli -- --version
 ```
 
+The TypeScript SDK in [sdk/typescript](sdk/typescript) needs Node 24 or later: `npm ci && npm run typecheck && npm test`.
+
 See [architecture](docs/architecture.md), [roadmap](docs/roadmap.md), [contributing](CONTRIBUTING.md) and [security](SECURITY.md).
 
 ## License

@@ -11,7 +11,7 @@ Velarium is a framework, not an operating system. Downstream applications own bu
 - SDK: TypeScript client matching versioned native contracts.
 - Bundler/CLI: development tools and platform installers.
 
-Only core and CLI metadata scaffolding exist today. Add modules when a vertical slice justifies them, rather than precreating empty crates.
+Today the workspace has core and CLI metadata, the IPC contract crate (`crates/velarium-ipc`) and its TypeScript SDK (`sdk/typescript`). Both follow [ADR 0002](adr/0002-ipc-capabilities.md). The IPC crate is not yet wired to a renderer. Add modules when a vertical slice justifies them, rather than precreating empty crates.
 
 ## Security
 
