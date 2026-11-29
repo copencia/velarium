@@ -25,3 +25,5 @@ rustc-ice-*.txt
 /.servo-baseline/
 /artifacts/
 /fixtures/ipc/sdk/
+/fixtures/m2/node_modules/
+/fixtures/m2/dist/

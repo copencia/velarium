@@ -19,13 +19,14 @@ The options are:
 
 ## Acceptance
 
-The `Servo host experimental` workflow runs two smoke tests under Xvfb with openbox. Both read their results back from the page's DOM:
+The `Servo host experimental` workflow runs three smoke tests under Xvfb with openbox. All read their results back from the page's DOM:
 
 - `scripts/servo-host-smoke.sh` (M1) checks a click, typing, a resize and a clean exit.
 - `scripts/servo-host-ipc-smoke.sh` (ADR 0003) checks the session handshake, a granted call, deny-by-default, a forged token, and a hostile cross-origin frame.
+- `scripts/servo-host-m2-smoke.sh` (M2) builds the React 19 + Vite fixture in `fixtures/m2` and serves the build at `https://velarium.localhost`. It checks the initial Home view, a click to Details, history back and forward, focus and typing in the input, an Enter submit, localStorage after a reload, a same-origin JSON fetch, and CSS grid and system font styles. The host has no back/forward or reload input, so the fixture's hooks call `history.back()`, `history.forward()` and `location.reload()` themselves. See `fixtures/m2/README.md`.
 
 Evidence is uploaded as `servo-host-evidence`. M1 also needs one interactive run on real hardware.
 
 ## Known limits
 
-IME composition, touch, accessibility, clipboard and cursor shapes are not wired up yet. The host supports one webview. Pages can only be opened from served origins.
+IME composition, touch, accessibility, clipboard and cursor shapes are not wired up yet. The host supports one webview and has no back, forward or reload keys. Pages can only be opened from served origins.
