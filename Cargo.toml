@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/velarium-core", "crates/velarium-cli"]
+members = ["crates/velarium-core", "crates/velarium-cli", "crates/velarium-ipc"]
 resolver = "2"
 
 [workspace.package]

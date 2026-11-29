@@ -1,0 +1,149 @@
+{
+  "$comment": "Velarium IPC protocol v1 conformance vectors. Consumed by crates/velarium-ipc/tests/conformance.rs (requests) and sdk/typescript tests (responses). The host fixture: webview 1, origin https://app.example, granted example.echo, example.fail and velarium.runtime.info; example.secret is registered but not granted. ${SESSION} is replaced with the live session token.",
+  "protocol": 1,
+  "fixture": {
+    "webview": 1,
+    "origin": "https://app.example"
+  },
+  "requests": [
+    {
+      "name": "echo succeeds",
+      "request": "{\"v\":1,\"id\":1,\"session\":\"${SESSION}\",\"cmd\":\"example.echo\",\"payload\":{\"text\":\"hello\"}}",
+      "expect": { "id": 1, "ok": { "text": "hello" } }
+    },
+    {
+      "name": "field order does not matter",
+      "request": "{\"payload\":{\"text\":\"x\"},\"cmd\":\"example.echo\",\"session\":\"${SESSION}\",\"id\":2,\"v\":1}",
+      "expect": { "id": 2, "ok": { "text": "x" } }
+    },
+    {
+      "name": "largest safe id",
+      "request": "{\"v\":1,\"id\":9007199254740991,\"session\":\"${SESSION}\",\"cmd\":\"example.echo\",\"payload\":{\"text\":\"\"}}",
+      "expect": { "id": 9007199254740991, "ok": { "text": "" } }
+    },
+    {
+      "name": "runtime info builtin",
+      "request": "{\"v\":1,\"id\":3,\"session\":\"${SESSION}\",\"cmd\":\"velarium.runtime.info\",\"payload\":{}}",
+      "expect": { "id": 3, "ok_keys": ["protocol", "version"] }
+    },
+    {
+      "name": "handler failure is reported with its message",
+      "request": "{\"v\":1,\"id\":4,\"session\":\"${SESSION}\",\"cmd\":\"example.fail\",\"payload\":{}}",
+      "expect": { "id": 4, "error": "command_failed", "message": "Example failure." }
+    },
+    {
+      "name": "unsupported version",
+      "request": "{\"v\":2,\"id\":5,\"session\":\"${SESSION}\",\"cmd\":\"example.echo\",\"payload\":{\"text\":\"x\"}}",
+      "expect": { "id": 5, "error": "unsupported_version" }
+    },
+    {
+      "name": "wrong session token",
+      "request": "{\"v\":1,\"id\":6,\"session\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"cmd\":\"example.echo\",\"payload\":{\"text\":\"x\"}}",
+      "expect": { "id": 6, "error": "invalid_session" }
+    },
+    {
+      "name": "empty session token",
+      "request": "{\"v\":1,\"id\":7,\"session\":\"\",\"cmd\":\"example.echo\",\"payload\":{\"text\":\"x\"}}",
+      "expect": { "id": 7, "error": "invalid_session" }
+    },
+    {
+      "name": "unknown command is not permitted",
+      "request": "{\"v\":1,\"id\":8,\"session\":\"${SESSION}\",\"cmd\":\"example.missing\",\"payload\":{}}",
+      "expect": { "id": 8, "error": "not_permitted" }
+    },
+    {
+      "name": "ungranted command is indistinguishable from unknown",
+      "request": "{\"v\":1,\"id\":9,\"session\":\"${SESSION}\",\"cmd\":\"example.secret\",\"payload\":{}}",
+      "expect": { "id": 9, "error": "not_permitted" }
+    },
+    {
+      "name": "prohibited namespace is not permitted",
+      "request": "{\"v\":1,\"id\":10,\"session\":\"${SESSION}\",\"cmd\":\"shell.exec\",\"payload\":{\"cmd\":\"rm -rf /\"}}",
+      "expect": { "id": 10, "error": "not_permitted" }
+    },
+    {
+      "name": "malformed command name is not permitted",
+      "request": "{\"v\":1,\"id\":11,\"session\":\"${SESSION}\",\"cmd\":\"../../etc\",\"payload\":{}}",
+      "expect": { "id": 11, "error": "not_permitted" }
+    },
+    {
+      "name": "payload with unknown field",
+      "request": "{\"v\":1,\"id\":12,\"session\":\"${SESSION}\",\"cmd\":\"example.echo\",\"payload\":{\"text\":\"x\",\"extra\":true}}",
+      "expect": { "id": 12, "error": "invalid_payload" }
+    },
+    {
+      "name": "payload with wrong type",
+      "request": "{\"v\":1,\"id\":13,\"session\":\"${SESSION}\",\"cmd\":\"example.echo\",\"payload\":{\"text\":5}}",
+      "expect": { "id": 13, "error": "invalid_payload" }
+    },
+    {
+      "name": "payload with duplicate field",
+      "request": "{\"v\":1,\"id\":14,\"session\":\"${SESSION}\",\"cmd\":\"example.echo\",\"payload\":{\"text\":\"a\",\"text\":\"b\"}}",
+      "expect": { "id": 14, "error": "invalid_payload" }
+    },
+    {
+      "name": "envelope with unknown field (caller-claimed origin)",
+      "request": "{\"v\":1,\"id\":15,\"session\":\"${SESSION}\",\"cmd\":\"example.echo\",\"payload\":{\"text\":\"x\"},\"origin\":\"https://app.example\"}",
+      "expect": { "id": 15, "error": "invalid_message" }
+    },
+    {
+      "name": "envelope with duplicate cmd",
+      "request": "{\"v\":1,\"id\":16,\"session\":\"${SESSION}\",\"cmd\":\"example.echo\",\"cmd\":\"example.secret\",\"payload\":{}}",
+      "expect": { "id": 16, "error": "invalid_message" }
+    },
+    {
+      "name": "missing payload",
+      "request": "{\"v\":1,\"id\":17,\"session\":\"${SESSION}\",\"cmd\":\"example.echo\"}",
+      "expect": { "id": 17, "error": "invalid_message" }
+    },
+    {
+      "name": "escaped command name is rejected",
+      "request": "{\"v\":1,\"id\":18,\"session\":\"${SESSION}\",\"cmd\":\"example.\\u0065cho\",\"payload\":{\"text\":\"x\"}}",
+      "expect": { "id": 18, "error": "invalid_message" }
+    },
+    {
+      "name": "id beyond safe integer range",
+      "request": "{\"v\":1,\"id\":9007199254740992,\"session\":\"${SESSION}\",\"cmd\":\"example.echo\",\"payload\":{\"text\":\"x\"}}",
+      "expect": { "id": null, "error": "invalid_message" }
+    },
+    {
+      "name": "negative id",
+      "request": "{\"v\":1,\"id\":-1,\"session\":\"${SESSION}\",\"cmd\":\"example.echo\",\"payload\":{\"text\":\"x\"}}",
+      "expect": { "id": null, "error": "invalid_message" }
+    },
+    {
+      "name": "fractional id",
+      "request": "{\"v\":1,\"id\":1.5,\"session\":\"${SESSION}\",\"cmd\":\"example.echo\",\"payload\":{\"text\":\"x\"}}",
+      "expect": { "id": null, "error": "invalid_message" }
+    },
+    {
+      "name": "not JSON",
+      "request": "hello",
+      "expect": { "id": null, "error": "invalid_message" }
+    },
+    {
+      "name": "JSON array instead of object",
+      "request": "[1,2,3]",
+      "expect": { "id": null, "error": "invalid_message" }
+    },
+    {
+      "name": "trailing data",
+      "request": "{\"v\":1,\"id\":19,\"session\":\"${SESSION}\",\"cmd\":\"example.echo\",\"payload\":{\"text\":\"x\"}} {}",
+      "expect": { "id": null, "error": "invalid_message" }
+    }
+  ],
+  "responses": [
+    { "name": "ok", "response": "{\"v\":1,\"id\":1,\"ok\":{\"text\":\"hello\"}}", "expect": "ok" },
+    { "name": "ok null", "response": "{\"v\":1,\"id\":1,\"ok\":null}", "expect": "ok" },
+    { "name": "error", "response": "{\"v\":1,\"id\":1,\"error\":{\"code\":\"not_permitted\",\"message\":\"The request is not permitted.\"}}", "expect": "error" },
+    { "name": "error without id", "response": "{\"v\":1,\"id\":null,\"error\":{\"code\":\"invalid_message\",\"message\":\"The request is not a valid message.\"}}", "expect": "error" },
+    { "name": "unknown error code", "response": "{\"v\":1,\"id\":1,\"error\":{\"code\":\"bogus\",\"message\":\"x\"}}", "expect": "malformed" },
+    { "name": "both ok and error", "response": "{\"v\":1,\"id\":1,\"ok\":{},\"error\":{\"code\":\"internal\",\"message\":\"x\"}}", "expect": "malformed" },
+    { "name": "neither ok nor error", "response": "{\"v\":1,\"id\":1}", "expect": "malformed" },
+    { "name": "wrong version", "response": "{\"v\":2,\"id\":1,\"ok\":{}}", "expect": "malformed" },
+    { "name": "string id", "response": "{\"v\":1,\"id\":\"1\",\"ok\":{}}", "expect": "malformed" },
+    { "name": "unknown field", "response": "{\"v\":1,\"id\":1,\"ok\":{},\"extra\":1}", "expect": "malformed" },
+    { "name": "not JSON", "response": "nope", "expect": "malformed" },
+    { "name": "array", "response": "[]", "expect": "malformed" }
+  ]
+}
