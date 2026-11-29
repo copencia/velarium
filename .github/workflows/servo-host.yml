@@ -1,33 +1,91 @@
 name: Servo host experimental
+# Builds pinned Servo plus the experimental Velarium host and runs the M1
+# acceptance smoke test under Xvfb. Runs on pull requests that touch the host,
+# and on demand once this file is on the default branch.
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'experiments/m1/**'
+      - 'fixtures/m1/**'
+      - 'scripts/servo-baseline.sh'
+      - 'scripts/servo-host.sh'
+      - 'scripts/servo-host-smoke.sh'
+      - '.github/workflows/servo-host.yml'
 permissions:
   contents: read
+concurrency:
+  group: servo-host-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+    env:
+      # Debug info is not needed for the smoke test and dominates disk use.
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Install bootstrap tooling
+      # Upstream Servo CI frees the same space on GitHub-hosted runners.
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
+        with:
+          tool-cache: false
+          large-packages: false
+          swap-storage: false
+      - run: df -h /
+      # Upstream Servo CI pins LLVM 20.1 and points bindgen at it.
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
+        with:
+          version: '20.1'
+          directory: ${{ runner.temp }}/llvm
+      - run: echo "LIBCLANG_PATH=${LLVM_PATH}/lib" >> "$GITHUB_ENV"
+      - name: Install tooling
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-venv xvfb xauth xdotool libgl1-mesa-dri
+          sudo apt-get install -y python3-venv time jq xvfb xauth xdotool openbox wmctrl \
+            imagemagick libgl1-mesa-dri libegl1 libgles2
           python3 -m venv "$RUNNER_TEMP/servo-tools"
           "$RUNNER_TEMP/servo-tools/bin/pip" install uv
           echo "$RUNNER_TEMP/servo-tools/bin" >> "$GITHUB_PATH"
-      - name: Build upstream and Velarium host
+      - name: Fetch Servo and bootstrap
         run: |
           mkdir -p artifacts
           set -o pipefail
-          bash scripts/servo-host.sh --bootstrap 2>&1 | tee artifacts/build.log
-      - name: Window smoke test
+          bash scripts/servo-baseline.sh --bootstrap --skip-example 2>&1 | tee artifacts/bootstrap.log
+      - name: Install sccache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - name: Build Velarium host
+        env:
+          SCCACHE_GHA_ENABLED: 'true'
+          RUSTC_WRAPPER: sccache
         run: |
           set -o pipefail
-          xvfb-run -a bash scripts/servo-host-smoke.sh 2>&1 | tee artifacts/smoke.log
+          /usr/bin/time -v -o artifacts/build-resources.txt \
+            bash scripts/servo-host.sh 2>&1 | tee artifacts/build.log
+          sccache --show-stats | tee artifacts/sccache.txt
+          df -h / | tee artifacts/disk.txt
+          grep -E 'Elapsed|Maximum resident' artifacts/build-resources.txt
+      - name: Record environment
+        run: |
+          {
+            echo "servo: $(git -C .servo-baseline rev-parse HEAD)"
+            (cd .servo-baseline && rustc -vV)
+            "$LLVM_PATH/bin/clang" --version | head -n1
+            uname -a
+            nproc
+            free -h
+          } | tee artifacts/environment.txt
+      - name: M1 acceptance smoke test
+        run: |
+          set -o pipefail
+          xvfb-run -a -s '-screen 0 1280x1024x24' bash scripts/servo-host-smoke.sh 2>&1 \
+            | tee artifacts/smoke.log
       - name: Retain evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: servo-host-evidence
           path: artifacts/
