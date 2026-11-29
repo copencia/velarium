@@ -303,7 +303,10 @@ mod tests {
         let mut short = vec![0u16; 1024];
         // SAFETY: `long` is NUL-terminated and `short` holds `short.len()` units.
         let n = unsafe { GetShortPathNameW(long.as_ptr(), short.as_mut_ptr(), 1024) };
-        assert!(n > 0 && (n as usize) < short.len(), "GetShortPathNameW failed");
+        assert!(
+            n > 0 && (n as usize) < short.len(),
+            "GetShortPathNameW failed"
+        );
         let short = PathBuf::from(std::ffi::OsString::from_wide(&short[..n as usize]));
         let name = short.file_name().unwrap().to_string_lossy().into_owned();
         if name.starts_with('.') {
