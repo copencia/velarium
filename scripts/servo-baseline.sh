@@ -1,21 +1,38 @@
 #!/usr/bin/env bash
+# Fetch the pinned Servo revision and build its direct-embedding example.
+#   --bootstrap     run `./mach bootstrap` (installs system packages via sudo)
+#   --skip-example  fetch (and bootstrap) only; used by servo-host.sh
 set -euo pipefail
 revision=4e136d8ef31b7c4748fbfac606ca463f3efd7537
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 checkout="$root/.servo-baseline"
+bootstrap=false
+example=true
+for arg in "$@"; do
+  case "$arg" in
+    --bootstrap) bootstrap=true ;;
+    --skip-example) example=false ;;
+    *) echo "unknown argument: $arg" >&2; exit 2 ;;
+  esac
+done
 if [[ "$(uname -s)" != Linux || "$(uname -m)" != x86_64 ]]; then
   echo "M1 baseline targets Linux x86-64" >&2
   exit 2
 fi
-if [[ ! -d "$checkout" ]]; then
-  git clone --no-checkout https://github.com/servo/servo.git "$checkout"
+if [[ ! -d "$checkout/.git" ]]; then
+  git init -q "$checkout"
+  git -C "$checkout" remote add origin https://github.com/servo/servo.git
 fi
+# Shallow fetch of exactly the pinned commit; the full history is not needed.
+git -C "$checkout" fetch -q --depth 1 origin "$revision"
+git -C "$checkout" checkout -q --detach FETCH_HEAD
+test "$(git -C "$checkout" rev-parse HEAD)" = "$revision"
 cd "$checkout"
-git fetch origin "$revision"
-git checkout --detach "$revision"
-test "$(git rev-parse HEAD)" = "$revision"
-if [[ "${1:-}" == --bootstrap ]]; then
-  ./mach bootstrap
+if $bootstrap; then
+  # Same flags as upstream CI; --yes makes apt-get non-interactive.
+  ./mach bootstrap --yes --skip-lints --skip-nextest
 fi
-cargo build --locked -p servo --example winit_minimal
-echo "Upstream direct-embedding example built; Velarium host is not yet implemented."
+if $example; then
+  cargo build --locked -p servo --example winit_minimal
+  echo "Upstream direct-embedding example built."
+fi
