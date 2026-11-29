@@ -48,6 +48,6 @@ The `Servo host experimental` workflow runs `scripts/servo-host-ipc-smoke.sh`, w
 
 - **Attestation is only as strong as Servo's process model.** Servo runs content in-process by default. A page script cannot set `Request::origin`, but a memory-corruption exploit in the content process could. ADR 0002's renderer-compromise goal therefore depends on Servo's multiprocess mode and on Servo enforcing the initiator origin in the network process. Verifying that is an M6 review item.
 - **No CSP is applied to served apps yet.** One should be added per app at packaging time (M5).
-- **The transport is not in the SDK yet.** The fixture inlines the `fetch` transport and the handshake. Once this ADR is accepted, move them into the SDK as `connectToHost()`.
+- **The SDK owns the transport and handshake.** `connectToHost()` in `sdk/typescript` performs the handshake and sends calls over the bridge. The IPC fixture uses it, and its hostile frame still uses raw `fetch`. This is a convenience for app code. The host does not rely on it: anything a page can do with the SDK, it can do with raw `fetch`, and the host checks every request as if it came from raw `fetch`.
 - **Query strings are ignored when serving files**, and there is no range or streaming support. That is acceptable for application bundles. Revisit it for media.
 - **Only one webview is supported.** Multiple webviews need a per-webview `velarium-ipc` id mapping, which the host already keeps, plus window management.
