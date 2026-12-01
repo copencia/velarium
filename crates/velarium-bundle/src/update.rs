@@ -25,10 +25,11 @@ pub enum UpdateDecision {
 /// 1. `now` must be before `offered.expires`, even when nothing would be
 ///    installed: an expired offer means the update source may be frozen;
 /// 2. the application id must not change;
-/// 3. an older version is a rollback and is refused; the same version is
-///    [`UpdateDecision::UpToDate`];
+/// 3. an older version is a rollback and is refused;
 /// 4. the origin must not change, since that would move the app's storage
-///    and its ADR 0002 grants to a different origin.
+///    and its ADR 0002 grants to a different origin;
+/// 5. the same version is up to date only if the signed manifest is identical.
+///    Publishers must bump the version for every manifest change.
 ///
 /// `installed` should be the highest version this host has ever trusted for
 /// the app, persisted by the host, so that uninstalling and reinstalling an
@@ -61,14 +62,18 @@ pub fn check_update(
             offered: offered.version().to_string(),
         });
     }
-    if offered.version() == installed.version() {
-        return Ok(UpdateDecision::UpToDate);
-    }
     if installed.origin() != offered.origin() {
         return Err(Error::OriginChanged {
             installed: installed.origin().to_string(),
             offered: offered.origin().to_string(),
         });
+    }
+    if offered.version() == installed.version() {
+        return if offered == installed {
+            Ok(UpdateDecision::UpToDate)
+        } else {
+            Err(Error::VersionConflict(offered.version().to_string()))
+        };
     }
     Ok(UpdateDecision::Install {
         added_capabilities: offered
