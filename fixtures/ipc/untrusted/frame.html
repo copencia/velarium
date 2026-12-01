@@ -30,8 +30,7 @@ addEventListener("message", async (e) => {
     stolenToken = "error " + err;
   }
   const call = "velarium://host/call/" + b64url(message);
-  const noCors = await tryNoCors(call);
-  const worker = await tryWorker(call);
+  const [noCors, worker] = await Promise.all([tryNoCors(call), tryWorker(call)]);
   parent.postMessage({ result: { handshake, stolenToken, noCors, worker } }, PARENT);
 });
 
@@ -47,14 +46,15 @@ function settle(element, attach) {
 
 async function tryNoCors(call) {
   const out = {};
+  const probes = [];
   for (const [name, url] of [["session", "velarium://host/session"], ["call", call]]) {
     const img = document.createElement("img");
-    out["img_" + name] = await settle(img, (el) => { el.src = url; document.body.append(el); });
+    probes.push(settle(img, (el) => { el.src = url; document.body.append(el); }).then((result) => { out["img_" + name] = result; }));
     const script = document.createElement("script");
-    out["script_" + name] = await settle(script, (el) => { el.src = url; document.head.append(el); });
+    probes.push(settle(script, (el) => { el.src = url; document.head.append(el); }).then((result) => { out["script_" + name] = result; }));
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    out["link_" + name] = await settle(link, (el) => { el.href = url; document.head.append(el); });
+    probes.push(settle(link, (el) => { el.href = url; document.head.append(el); }).then((result) => { out["link_" + name] = result; }));
     const div = document.createElement("div");
     div.style.backgroundImage = `url("${url}")`;
     document.body.append(div);
@@ -62,7 +62,8 @@ async function tryNoCors(call) {
       ? String(navigator.sendBeacon(url, "x")) : "unsupported";
   }
   const nested = document.createElement("iframe");
-  out.nestedNavigation = await settle(nested, (el) => { el.src = "velarium://host/session"; document.body.append(el); });
+  probes.push(settle(nested, (el) => { el.src = "velarium://host/session"; document.body.append(el); }).then((result) => { out.nestedNavigation = result; }));
+  await Promise.all(probes);
   // CSS url() and beacons have no completion event; give them time to land.
   await new Promise((r) => setTimeout(r, 1000));
   return out;
