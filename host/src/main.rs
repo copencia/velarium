@@ -38,8 +38,8 @@ use servo::protocol_handler::ProtocolRegistry;
 use servo::{
     DevicePoint, EventLoopWaker, InputEvent, JSValue, JavaScriptEvaluationError, LoadStatus,
     MouseButton, MouseButtonAction, MouseButtonEvent, MouseMoveEvent, RenderingContext, Servo,
-    ServoBuilder, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate,
-    WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
+    ServoBuilder, ServoDelegate, WebResourceLoad, WebResourceResponse, WebView, WebViewBuilder,
+    WebViewDelegate, WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
 };
 use url::Url;
 use velarium_ipc::{
@@ -117,22 +117,41 @@ impl WebViewDelegate for Delegate {
         let _ = self.proxy.send_event(Event::Exit);
     }
     fn load_web_resource(&self, _: WebView, load: WebResourceLoad) {
-        let request = load.request();
-        let url = request.url.as_url().clone();
-        let Some(reply) = self.apps.respond(&url, &request.method) else {
-            return; // Dropping `load` lets it proceed normally.
-        };
-        let mut intercepted = load.intercept(
-            WebResourceResponse::new(url)
-                .headers(reply.headers)
-                .status_code(reply.status)
-                .status_message(reply.status.canonical_reason().unwrap_or("").into()),
-        );
-        if !reply.body.is_empty() {
-            intercepted.send_body_data(reply.body);
-        }
-        intercepted.finish();
+        serve(&self.apps, load);
     }
+}
+
+/// Servo sends loads that have no webview, such as a service worker's, here
+/// instead of to the webview delegate. Answering them the same way keeps
+/// reserved hosts off the network for every request.
+struct Loads {
+    apps: Rc<AppOrigins>,
+}
+
+impl ServoDelegate for Loads {
+    fn load_web_resource(&self, load: WebResourceLoad) {
+        serve(&self.apps, load);
+    }
+}
+
+/// Answers a load for a Velarium-owned host. Callers do not call back into
+/// Servo; dropping an unanswered `load` lets it proceed normally.
+fn serve(apps: &AppOrigins, load: WebResourceLoad) {
+    let request = load.request();
+    let url = request.url.as_url().clone();
+    let Some(reply) = apps.respond(&url, &request.method) else {
+        return;
+    };
+    let mut intercepted = load.intercept(
+        WebResourceResponse::new(url)
+            .headers(reply.headers)
+            .status_code(reply.status)
+            .status_message(reply.status.canonical_reason().unwrap_or("").into()),
+    );
+    if !reply.body.is_empty() {
+        intercepted.send_body_data(reply.body);
+    }
+    intercepted.finish();
 }
 
 /// IPC state, owned by the event loop thread.
@@ -306,6 +325,9 @@ impl ApplicationHandler<Event> for App {
             .protocol_registry(protocols)
             .build();
         servo.setup_logging();
+        servo.set_delegate(Rc::new(Loads {
+            apps: self.config.apps.clone(),
+        }));
         let delegate = Rc::new(Delegate {
             window: window.clone(),
             proxy: self.waker.0.clone(),
