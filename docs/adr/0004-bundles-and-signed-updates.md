@@ -82,8 +82,9 @@ ADR 0003's app origin never serves dot-segments, so the bundle directory can be 
 
 1. `now >= offered.expires` → `expired`. This applies even when nothing would be installed: an expired newest offer means the update source may be frozen.
 2. A different `app_id` → `wrong_app`.
-3. An older version → `rollback`. The same version is `UpToDate`. Publishers refresh the expiry of an unchanged release by re-signing the same version.
+3. An older version → `rollback`.
 4. A different origin → `origin_changed`. A changed origin would move the app's storage and its ADR 0002 grants to a different origin.
+5. An identical manifest at the same version → `UpToDate`; a different manifest at that version → `version_conflict`. Publishers must increment the version even for expiry-only changes until a separate timestamp role is implemented.
 5. Otherwise → `Install { added_capabilities }`, listing what the offer requests beyond the installed manifest.
 
 ### What the host must do (next slice)
@@ -115,7 +116,7 @@ This slice describes how the host should consume bundles. It does not change the
 ### Not covered (stated limits)
 
 - **No signed root rotation or online revocation.** Keys change only through host configuration, unlike TUF's root chain. A stolen key, with threshold 1, is valid until every host's configuration drops it.
-- **No separate timestamp or snapshot role.** Freeze protection is only as fine as the release's `expires`. Short expiries require frequent re-signing with the release key, which is usually kept offline. A TUF-style online timestamp key is the upgrade path.
+- **No separate timestamp or snapshot role.** Freeze protection is only as fine as the release's `expires`. Short expiries require frequent version increments and re-signing with the release key, which is usually kept offline. A TUF-style online timestamp key is the upgrade path.
 - **No transparency log.** A malicious release signed with the real key is indistinguishable from a good one. Sigstore or Rekor could be added later.
 - **Clock attacks.** Expiry trusts the host clock. A device whose clock can be set back can be frozen. Embedded hosts need a trusted time source.
 - **Local administrator and TOCTOU.** Anyone who can write the host's verified copy, or its binary, is out of scope. Hard links inside a bundle are not detected. Hosts must copy, not link, into their own storage.
