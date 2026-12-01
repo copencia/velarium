@@ -1,0 +1,133 @@
+name: Servo host macOS
+# Builds the experimental Velarium host (host/, servo 0.8.0 from crates.io)
+# natively on macOS Apple silicon and macOS Intel (M3, #18), runs its unit
+# tests, and runs the M1, IPC and M2 acceptance smoke tests in the runner's
+# logged-in desktop session (scripts/servo-host-smoke-macos.sh).
+# Runs on pull requests that touch the host or what it depends on, and on
+# demand once this file is on the default branch.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'host/**'
+      - 'crates/velarium-ipc/**'
+      - 'sdk/typescript/**'
+      - 'fixtures/m1/**'
+      - 'fixtures/m2/**'
+      - 'fixtures/ipc/**'
+      - 'scripts/servo-baseline.sh'
+      - 'scripts/servo-host.sh'
+      - 'scripts/servo-host-smoke-macos.sh'
+      - 'scripts/macos-window.swift'
+      - '.github/workflows/servo-host-macos.yml'
+permissions:
+  contents: read
+concurrency:
+  group: servo-host-macos-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  macos:
+    name: macos (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    strategy:
+      # One architecture failing must not cancel the other's evidence.
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-latest
+          # Upstream Servo builds its Intel macOS release on this runner
+          # (.github/workflows/mac.yml at v0.8.0).
+          - arch: x86_64
+            runner: macos-15-intel
+    env:
+      # Debug info is not needed for the smoke tests and dominates disk use.
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.15.0'
+      # Upstream's macOS jobs use Xcode's clang and libclang; no separate LLVM.
+      - name: Install tooling
+        run: |
+          python3 -m venv "$RUNNER_TEMP/servo-tools"
+          "$RUNNER_TEMP/servo-tools/bin/pip" install uv
+          echo "$RUNNER_TEMP/servo-tools/bin" >> "$GITHUB_PATH"
+          command -v jq
+      - name: Install Servo build dependencies
+        run: |
+          mkdir -p artifacts
+          set -o pipefail
+          bash scripts/servo-baseline.sh --bootstrap --skip-example 2>&1 | tee artifacts/bootstrap.log
+      - name: Install sccache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - name: Build Velarium host
+        id: build
+        env:
+          SCCACHE_GHA_ENABLED: 'true'
+          RUSTC_WRAPPER: sccache
+        # BSD time has no -o: its report goes to its own stderr, so the build's
+        # output is redirected inside the timed command.
+        run: |
+          df -h / | tee artifacts/disk-before-build.txt
+          status=0
+          /usr/bin/time -l bash -c 'bash scripts/servo-host.sh >artifacts/build.log 2>&1' \
+            2>artifacts/build-resources.txt || status=$?
+          tail -n 40 artifacts/build.log
+          cat artifacts/build-resources.txt
+          exit "$status"
+      - name: Host checks and unit tests
+        env:
+          SCCACHE_GHA_ENABLED: 'true'
+          RUSTC_WRAPPER: sccache
+        working-directory: host
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: Record environment
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          sccache --show-stats | tee artifacts/sccache.txt
+          {
+            df -h /
+            du -sh host/target
+            (cd host && rustc -vV)
+            clang --version | head -n1
+            xcodebuild -version
+            sw_vers
+            uname -a
+            sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+            system_profiler SPDisplaysDataType
+          } 2>&1 | tee artifacts/environment.txt
+      - name: Build window helper
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          swiftc -O scripts/macos-window.swift -o artifacts/macos-window
+          artifacts/macos-window access | tee artifacts/tcc-access.txt
+          artifacts/macos-window screens | tee -a artifacts/tcc-access.txt
+      - name: M1 acceptance smoke test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          bash scripts/servo-host-smoke-macos.sh m1 2>&1 | tee artifacts/smoke.log
+      - name: IPC acceptance smoke test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          bash scripts/servo-host-smoke-macos.sh ipc 2>&1 | tee artifacts/ipc-smoke.log
+      - name: M2 React SPA acceptance smoke test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          bash scripts/servo-host-smoke-macos.sh m2 2>&1 | tee artifacts/m2-smoke.log
+      - name: Retain evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: servo-host-macos-evidence-${{ matrix.arch }}
+          path: artifacts/
+          retention-days: 14
