@@ -64,6 +64,8 @@ pub enum Error {
         installed: String,
         offered: String,
     },
+    /// The same version has a different signed manifest.
+    VersionConflict(String),
     /// An update tried to move the application to a different origin.
     OriginChanged {
         installed: String,
@@ -106,6 +108,7 @@ impl Error {
             Error::UnsupportedFileType(_) => "unsupported_file_type",
             Error::Expired { .. } => "expired",
             Error::Rollback { .. } => "rollback",
+            Error::VersionConflict(_) => "version_conflict",
             Error::OriginChanged { .. } => "origin_changed",
             Error::AlreadyExists(_) => "already_exists",
             Error::RandomUnavailable => "random_unavailable",
@@ -153,6 +156,9 @@ impl fmt::Display for Error {
                     f,
                     "offered version {offered} is older than installed {installed}"
                 )
+            }
+            Error::VersionConflict(version) => {
+                write!(f, "different manifest for already trusted version {version}")
             }
             Error::OriginChanged { installed, offered } => {
                 write!(f, "update changes origin from {installed} to {offered}")
