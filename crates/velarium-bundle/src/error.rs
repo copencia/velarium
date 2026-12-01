@@ -158,7 +158,10 @@ impl fmt::Display for Error {
                 )
             }
             Error::VersionConflict(version) => {
-                write!(f, "different manifest for already trusted version {version}")
+                write!(
+                    f,
+                    "different manifest for already trusted version {version}"
+                )
             }
             Error::OriginChanged { installed, offered } => {
                 write!(f, "update changes origin from {installed} to {offered}")
