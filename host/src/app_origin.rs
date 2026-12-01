@@ -128,7 +128,14 @@ fn resolve(root: &Path, url: &Url) -> Option<PathBuf> {
     // Canonicalize to resolve symlinks, then require the result to stay
     // inside the root.
     let canonical = fs::canonicalize(&path).ok()?;
-    (canonical.starts_with(root) && canonical.is_file()).then_some(canonical)
+    let inside = canonical.strip_prefix(root).ok()?;
+    // Check dot-files again on the resolved name: a symlink, or on Windows an
+    // 8.3 short name such as `ENV~1` for `.env`, can reach one without a
+    // dot in the URL.
+    let hidden = inside
+        .components()
+        .any(|c| c.as_os_str().to_string_lossy().starts_with('.'));
+    (!hidden && canonical.is_file()).then_some(canonical)
 }
 
 fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
@@ -264,6 +271,54 @@ mod tests {
         ] {
             assert_eq!(get(&apps, url), Some(StatusCode::NOT_FOUND), "{url}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_to_dot_files_are_refused() {
+        let (dir, apps) = fixture();
+        std::os::unix::fs::symlink(dir.join("app/.env"), dir.join("app/env.txt")).unwrap();
+        assert_eq!(
+            get(&apps, "https://velarium.localhost/env.txt"),
+            Some(StatusCode::NOT_FOUND)
+        );
+    }
+
+    /// The 8.3 short name of `.env` (for example `ENV~1`) has no leading dot.
+    #[cfg(windows)]
+    #[test]
+    fn short_names_of_dot_files_are_refused() {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetShortPathNameW(long: *const u16, short: *mut u16, len: u32) -> u32;
+        }
+        let (dir, apps) = fixture();
+        let long: Vec<u16> = dir
+            .join("app/.env")
+            .as_os_str()
+            .encode_wide()
+            .chain([0])
+            .collect();
+        let mut short = vec![0u16; 1024];
+        // SAFETY: `long` is NUL-terminated and `short` holds `short.len()` units.
+        let n = unsafe { GetShortPathNameW(long.as_ptr(), short.as_mut_ptr(), 1024) };
+        assert!(
+            n > 0 && (n as usize) < short.len(),
+            "GetShortPathNameW failed"
+        );
+        let short = PathBuf::from(std::ffi::OsString::from_wide(&short[..n as usize]));
+        let name = short.file_name().unwrap().to_string_lossy().into_owned();
+        if name.starts_with('.') {
+            // 8.3 names are disabled on this volume; nothing to bypass.
+            eprintln!("no 8.3 short name for .env on this volume; skipped");
+            return;
+        }
+        assert_eq!(
+            get(&apps, &format!("https://velarium.localhost/{name}")),
+            Some(StatusCode::NOT_FOUND),
+            "{name}"
+        );
     }
 
     #[test]

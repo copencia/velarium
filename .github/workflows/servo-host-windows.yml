@@ -1,0 +1,223 @@
+name: Servo host experimental (Windows)
+# Builds the experimental Velarium host (host/, servo 0.8.0 from crates.io)
+# natively on Windows x86-64, runs its checks and unit tests, and runs the M1,
+# IPC and M2 acceptance smoke tests with real Win32 input
+# (scripts/servo-host-smoke-windows.ps1). A Windows ARM64 job records how far
+# the unmodified build gets; Servo v0.8.0 ships no Windows ARM64 build, so it
+# may fail without failing the workflow (see docs/m3-platforms.md).
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'host/**'
+      - 'crates/velarium-ipc/**'
+      - 'sdk/typescript/**'
+      - 'fixtures/m1/**'
+      - 'fixtures/m2/**'
+      - 'fixtures/ipc/**'
+      - 'scripts/servo-host-windows.ps1'
+      - 'scripts/servo-host-smoke-windows.ps1'
+      - '.github/workflows/servo-host-windows.yml'
+permissions:
+  contents: read
+concurrency:
+  group: servo-host-windows-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: pwsh
+env:
+  # Debug info is not needed for the smoke tests and dominates disk use.
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  RUST_BACKTRACE: '1'
+jobs:
+  windows-x86_64:
+    name: windows (x86_64)
+    runs-on: windows-2022
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Upstream Servo's windows.yml installs the same LLVM and points
+      # LIBCLANG_PATH at its bin directory, where libclang.dll lives.
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
+        with:
+          version: '20.1'
+          directory: ${{ runner.temp }}/llvm
+      - run: |
+          "LIBCLANG_PATH=$(Join-Path $env:LLVM_PATH 'bin')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.15.0'
+      - name: Install sccache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - name: Record runner
+        run: |
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          & {
+            Get-CimInstance Win32_OperatingSystem | Format-List Caption, Version, OSArchitecture
+            Get-CimInstance Win32_Processor | Format-List Name, NumberOfCores, NumberOfLogicalProcessors
+            Get-CimInstance Win32_ComputerSystem | Format-List @{n='TotalPhysicalMemoryGiB';e={[math]::Round($_.TotalPhysicalMemory / 1GB, 1)}}
+            Get-CimInstance Win32_VideoController | Format-List Name, DriverVersion, VideoModeDescription
+            Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='UsedGB';e={[math]::Round($_.Used / 1GB, 1)}}, @{n='FreeGB';e={[math]::Round($_.Free / 1GB, 1)}}
+            "workspace: $env:GITHUB_WORKSPACE"
+            "session: $([System.Diagnostics.Process]::GetCurrentProcess().SessionId), interactive: $([Environment]::UserInteractive)"
+            & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -format text |
+              Select-String '^(displayName|installationVersion|installationPath):'
+            "Windows SDKs: $((Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Include" -Directory).Name -join ', ')"
+            fsutil 8dot3name query (Split-Path -Qualifier $env:GITHUB_WORKSPACE)
+            "LongPathsEnabled: $((Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem).LongPathsEnabled)"
+            & "$env:LLVM_PATH\bin\clang.exe" --version | Select-Object -First 1
+            node --version
+          } *>&1 | Tee-Object -FilePath artifacts/runner.txt
+          # Some probes above may exit non-zero; they are informational only.
+          $global:LASTEXITCODE = 0
+      - name: Build Velarium host
+        id: build
+        env:
+          SCCACHE_GHA_ENABLED: 'true'
+          RUSTC_WRAPPER: sccache
+        run: |
+          # Sample memory every 2 s while the build runs: system-wide memory in
+          # use, and the summed working sets of compiler and linker processes.
+          $stop = Join-Path $env:RUNNER_TEMP 'stop-sampler'
+          $samples = Join-Path $env:RUNNER_TEMP 'memory.txt'
+          $sampler = Start-Job -ArgumentList $stop, $samples -ScriptBlock {
+            param($stop, $samples)
+            $peakUsed = 0; $peakBuild = 0
+            $first = $null
+            while (-not (Test-Path $stop)) {
+              $os = Get-CimInstance Win32_OperatingSystem
+              $used = ($os.TotalVisibleMemorySize - $os.FreePhysicalMemory) * 1KB
+              if ($null -eq $first) { $first = $used }
+              $build = (Get-Process | Where-Object { $_.ProcessName -match '^(cargo|rustc|sccache|cl|link|clang|clang-cl|lld-link|cmake|ninja|nasm|build-script-.*)$' } |
+                Measure-Object WorkingSet64 -Sum).Sum
+              if ($used -gt $peakUsed) { $peakUsed = $used }
+              if ($build -gt $peakBuild) { $peakBuild = $build }
+              Start-Sleep -Seconds 2
+            }
+            "system memory in use at start: {0:N2} GB" -f ($first / 1GB) | Set-Content $samples
+            "peak system memory in use: {0:N2} GB" -f ($peakUsed / 1GB) | Add-Content $samples
+            "peak summed working set of build processes: {0:N2} GB" -f ($peakBuild / 1GB) | Add-Content $samples
+          }
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          cmd /c "pwsh -NoProfile -File scripts\servo-host-windows.ps1 > artifacts\build.log 2>&1"
+          $code = $LASTEXITCODE
+          $watch.Stop()
+          New-Item -ItemType File $stop | Out-Null
+          Wait-Job $sampler -Timeout 60 | Out-Null
+          Receive-Job $sampler
+          Get-Content artifacts\build.log -Tail 120
+          "build wall time: {0:N1} min ({1:N0} s)" -f $watch.Elapsed.TotalMinutes, $watch.Elapsed.TotalSeconds |
+            Set-Content artifacts\build-resources.txt
+          if (Test-Path $samples) { Get-Content $samples | Add-Content artifacts\build-resources.txt }
+          Get-Content artifacts\build-resources.txt
+          if ($code -ne 0) { throw "build failed with exit code $code" }
+      - name: Host checks and unit tests
+        env:
+          SCCACHE_GHA_ENABLED: 'true'
+          RUSTC_WRAPPER: sccache
+        working-directory: host
+        run: |
+          cargo fmt --check
+          if ($LASTEXITCODE -ne 0) { throw 'cargo fmt --check failed' }
+          cmd /c "cargo clippy --locked --all-targets -- -D warnings 2>&1"
+          if ($LASTEXITCODE -ne 0) { throw 'cargo clippy failed' }
+          cmd /c "cargo test --locked 2>&1" | Tee-Object -FilePath ..\artifacts\unit-tests.log
+          if ($LASTEXITCODE -ne 0) { throw 'cargo test failed' }
+          # Show whether the 8.3 short-name test ran or skipped on this volume.
+          cmd /c "cargo test --locked short_names -- --nocapture 2>&1" | Tee-Object -FilePath ..\artifacts\unit-tests-short-names.log
+          if ($LASTEXITCODE -ne 0) { throw 'cargo test short_names failed' }
+      - name: Record environment
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          & {
+            sccache --show-stats
+            Push-Location host
+            rustc -vV
+            Pop-Location
+            $size = (Get-ChildItem host\target -Recurse -File -Force | Measure-Object Length -Sum).Sum
+            "host/target size: {0:N1} GB" -f ($size / 1GB)
+            Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='UsedGB';e={[math]::Round($_.Used / 1GB, 1)}}, @{n='FreeGB';e={[math]::Round($_.Free / 1GB, 1)}}
+            Get-ChildItem host\target\debug\*.exe, host\target\debug\*.dll | Format-Table Name, Length
+          } *>&1 | Tee-Object -FilePath artifacts/environment.txt
+          $global:LASTEXITCODE = 0
+      # Each smoke runs even if an earlier one failed, so every result is recorded.
+      - name: M1 acceptance smoke test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          pwsh -NoProfile -File scripts\servo-host-smoke-windows.ps1 -Suite M1 *>&1 | Tee-Object -FilePath artifacts\windows-m1-smoke.log
+          if ($LASTEXITCODE -ne 0) { throw 'M1 smoke failed' }
+      - name: IPC acceptance smoke test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          pwsh -NoProfile -File scripts\servo-host-smoke-windows.ps1 -Suite IPC *>&1 | Tee-Object -FilePath artifacts\windows-ipc-smoke.log
+          if ($LASTEXITCODE -ne 0) { throw 'IPC smoke failed' }
+      - name: M2 React SPA acceptance smoke test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          pwsh -NoProfile -File scripts\servo-host-smoke-windows.ps1 -Suite M2 *>&1 | Tee-Object -FilePath artifacts\windows-m2-smoke.log
+          if ($LASTEXITCODE -ne 0) { throw 'M2 smoke failed' }
+      - name: Retain evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: servo-host-evidence-windows-x86_64
+          path: artifacts/
+          retention-days: 14
+
+  # Exploratory: Servo v0.8.0 publishes no aarch64-pc-windows-msvc build, and
+  # upstream's Windows ARM64 PR (servo/servo#42312) is still open. This job
+  # records where the unmodified build stops.
+  windows-aarch64:
+    name: windows (aarch64, exploratory)
+    runs-on: windows-11-arm
+    timeout-minutes: 360
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The pinned action ships win32 arm64 builds of LLVM 20.1 (assets.json).
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
+        with:
+          version: '20.1'
+          directory: ${{ runner.temp }}/llvm
+      - run: |
+          "LIBCLANG_PATH=$(Join-Path $env:LLVM_PATH 'bin')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Record runner
+        run: |
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          & {
+            Get-CimInstance Win32_OperatingSystem | Format-List Caption, Version, OSArchitecture
+            Get-CimInstance Win32_Processor | Format-List Name, NumberOfLogicalProcessors
+            Get-CimInstance Win32_ComputerSystem | Format-List @{n='TotalPhysicalMemoryGiB';e={[math]::Round($_.TotalPhysicalMemory / 1GB, 1)}}
+            rustup --version
+            rustup show
+            & "$env:LLVM_PATH\bin\clang.exe" --version | Select-Object -First 1
+          } *>&1 | Tee-Object -FilePath artifacts/runner.txt
+          $global:LASTEXITCODE = 0
+      - name: Build Velarium host
+        id: build
+        run: |
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          cmd /c "pwsh -NoProfile -File scripts\servo-host-windows.ps1 > artifacts\build.log 2>&1"
+          $code = $LASTEXITCODE
+          "build wall time: {0:N0} s, exit code $code" -f $watch.Elapsed.TotalSeconds | Tee-Object -FilePath artifacts\build-resources.txt
+          Push-Location host; rustc -vV | Add-Content ..\artifacts\build-resources.txt; Pop-Location
+          # Show the first errors, not only the tail.
+          Select-String -Path artifacts\build.log -Pattern '^(error|warning: .*error)' | Select-Object -First 40
+          Get-Content artifacts\build.log -Tail 150
+          if ($code -ne 0) { throw "build failed with exit code $code" }
+      - name: Unit tests
+        working-directory: host
+        run: |
+          cmd /c "cargo test --locked 2>&1" | Tee-Object -FilePath ..\artifacts\unit-tests.log
+          if ($LASTEXITCODE -ne 0) { throw 'cargo test failed' }
+      - name: Retain evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: servo-host-evidence-windows-aarch64
+          path: artifacts/
+          retention-days: 14

@@ -31,3 +31,10 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] 
 tokio = { version = "1", features = ["sync"] }
 url = "2"
 winit = "0.30.13"
+
+# On Windows, render through ANGLE (OpenGL ES on Direct3D) instead of WGL, as
+# servoshell does (ports/servoshell/Cargo.toml at v0.8.0). The build produces
+# libEGL.dll and libGLESv2.dll, which must sit next to the executable; see
+# scripts/servo-host-windows.ps1.
+[target.'cfg(windows)'.dependencies]
+servo = { version = "=0.8.0", features = ["no-wgl"] }
