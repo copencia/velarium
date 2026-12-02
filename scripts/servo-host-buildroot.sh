@@ -69,6 +69,7 @@ exec "$compiler" "$@"
 WRAPPER
 chmod +x "$wrapper"
 export RUSTC_WRAPPER="$wrapper"
+export VELARIUM_BUILD_REVISION="$(git -C "$root" rev-parse HEAD)"
 cargo build --locked --target x86_64-unknown-linux-gnu --bin velarium-host
 binary="$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/debug/velarium-host"
 test -x "$binary"

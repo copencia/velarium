@@ -226,6 +226,8 @@ struct Config {
     apps: Rc<AppOrigins>,
     policy: Policy,
     open: Url,
+    remote: bool,
+    fullscreen: bool,
 }
 
 struct App {
@@ -259,7 +261,12 @@ impl ApplicationHandler<Event> for App {
                 .create_window(
                     Window::default_attributes()
                         .with_title("Velarium — experimental Servo host")
-                        .with_inner_size(winit::dpi::LogicalSize::new(900, 640)),
+                        .with_inner_size(winit::dpi::LogicalSize::new(900, 640))
+                        .with_fullscreen(
+                            self.config
+                                .fullscreen
+                                .then_some(winit::window::Fullscreen::Borderless(None)),
+                        ),
                 )
                 .expect("create window"),
         );
@@ -278,28 +285,30 @@ impl ApplicationHandler<Event> for App {
         let limits = Limits::DEFAULT;
         let proxy = Mutex::new(self.waker.0.clone());
         let mut protocols = ProtocolRegistry::default();
-        protocols
-            .register(
-                bridge::SCHEME,
-                Bridge::new(limits, move |call| {
-                    proxy
-                        .lock()
-                        .map(|p| p.send_event(Event::Bridge(call)).is_ok())
-                        .unwrap_or(false)
-                }),
-            )
-            .expect("register velarium: protocol");
+        if !self.config.remote {
+            protocols
+                .register(
+                    bridge::SCHEME,
+                    Bridge::new(limits, move |call| {
+                        proxy
+                            .lock()
+                            .map(|p| p.send_event(Event::Bridge(call)).is_ok())
+                            .unwrap_or(false)
+                    }),
+                )
+                .expect("register velarium: protocol");
 
-        let mut dispatcher = Dispatcher::new(std::mem::take(&mut self.config.policy), limits);
-        dispatcher
-            .register_runtime_info()
-            .expect("register runtime info");
-        *self.ipc.borrow_mut() = Some(Ipc {
-            dispatcher,
-            sessions: SessionTable::new(),
-            ids: HashMap::new(),
-            session_origins: HashMap::new(),
-        });
+            let mut dispatcher = Dispatcher::new(std::mem::take(&mut self.config.policy), limits);
+            dispatcher
+                .register_runtime_info()
+                .expect("register runtime info");
+            *self.ipc.borrow_mut() = Some(Ipc {
+                dispatcher,
+                sessions: SessionTable::new(),
+                ids: HashMap::new(),
+                session_origins: HashMap::new(),
+            });
+        }
 
         let servo = ServoBuilder::default()
             .event_loop_waker(Box::new(self.waker.clone()))
@@ -348,11 +357,17 @@ impl ApplicationHandler<Event> for App {
             Event::Wake => state.servo.spin_event_loop(),
             Event::Loaded => {
                 println!("VELARIUM_LOAD_COMPLETE");
-                state
-                    .view
-                    .evaluate_javascript(LAYOUT_REPORT, |r| print_js("VELARIUM_LAYOUT", r));
+                if !self.config.remote {
+                    state
+                        .view
+                        .evaluate_javascript(LAYOUT_REPORT, |r| print_js("VELARIUM_LAYOUT", r));
+                }
             }
-            Event::Title(title) => println!("VELARIUM_TITLE {title}"),
+            Event::Title(title) => {
+                if !self.config.remote {
+                    println!("VELARIUM_TITLE {title}");
+                }
+            }
             Event::Navigated(url) => {
                 if let Some(ipc) = self.ipc.borrow_mut().as_mut() {
                     ipc.navigated(&state.view, &url);
@@ -377,7 +392,7 @@ impl ApplicationHandler<Event> for App {
         state.servo.spin_event_loop();
         match event {
             WindowEvent::CloseRequested => {
-                if state.closing {
+                if self.config.remote || state.closing {
                     // Second request: the report did not finish; exit anyway.
                     self.shut_down(event_loop);
                     return;
@@ -482,9 +497,9 @@ impl ApplicationHandler<Event> for App {
 }
 
 const USAGE: &str = "usage: velarium-host --serve ORIGIN=DIR [--serve ORIGIN=DIR ...] \
-    [--grant ORIGIN=CAPABILITY ...] [--open URL]\n\
+    [--grant ORIGIN=CAPABILITY ...] [--open URL] [--fullscreen]\n\
     ORIGIN must be https://velarium.localhost or https://<name>.velarium.localhost.\n\
-    --open defaults to the first served origin; it must be on a served origin.";
+    --open defaults to the first served origin; it must be on a served origin.\n    Experimental: --remote HTTPS_URL [--fullscreen] (no local mounts or native IPC).";
 
 fn split_pair(value: Option<String>) -> Result<(String, String), String> {
     let value = value.ok_or(USAGE)?;
@@ -497,6 +512,9 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Config, String> 
     let mut first = None;
     let mut policy = Policy::new();
     let mut open = None;
+    let mut remote = None;
+    let mut fullscreen = false;
+    let mut grants = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--serve" => {
@@ -506,6 +524,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Config, String> 
                 first.get_or_insert(origin);
             }
             "--grant" => {
+                grants = true;
                 let (origin, capability) = split_pair(args.next())?;
                 let origin = Origin::parse(&origin).map_err(|e| format!("{origin}: {e}"))?;
                 let capability = Capability::new(&capability)
@@ -514,9 +533,42 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Config, String> 
                 policy = policy.grant(origin, capability);
             }
             "--open" => open = Some(args.next().ok_or(USAGE)?),
+            "--fullscreen" => fullscreen = true,
+            "--remote" => {
+                if remote.is_some() {
+                    return Err("duplicate --remote".into());
+                }
+                remote = Some(args.next().ok_or(USAGE)?);
+            }
             "-h" | "--help" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
+    }
+    if let Some(remote) = remote {
+        if first.is_some() || grants || open.is_some() {
+            return Err("--remote cannot be combined with --serve, --grant or --open".into());
+        }
+        let url = Url::parse(&remote).map_err(|_| "invalid remote URL")?;
+        if url.scheme() != "https"
+            || url.host_str().is_none()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.host_str().is_some_and(|host| {
+                let host = host.trim_end_matches('.');
+                host == "velarium.localhost" || host.ends_with(".velarium.localhost")
+            })
+        {
+            return Err(
+                "remote URL must be HTTPS with no credentials or virtual app origin".into(),
+            );
+        }
+        return Ok(Config {
+            apps: Rc::new(apps),
+            policy,
+            open: url,
+            remote: true,
+            fullscreen,
+        });
     }
     let first = first.ok_or(USAGE)?;
     let open = match open {
@@ -531,10 +583,20 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Config, String> 
         apps: Rc::new(apps),
         policy,
         open,
+        remote: false,
+        fullscreen,
     })
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    if std::env::args().len() == 2 && std::env::args().nth(1).as_deref() == Some("--version") {
+        println!(
+            "velarium-host {} (Servo 0.8.0; {})",
+            env!("CARGO_PKG_VERSION"),
+            option_env!("VELARIUM_BUILD_REVISION").unwrap_or("unknown revision")
+        );
+        return Ok(());
+    }
     let config = match parse_args(std::env::args().skip(1)) {
         Ok(config) => config,
         Err(message) => {
@@ -555,4 +617,62 @@ fn main() -> Result<(), Box<dyn Error>> {
     event_loop.run_app(&mut app)?;
     println!("VELARIUM_HOST_EXIT");
     Ok(())
+}
+
+#[cfg(test)]
+mod remote_tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Config, String> {
+        parse_args(args.iter().map(|s| (*s).to_owned()))
+    }
+
+    #[test]
+    fn remote_is_explicit_and_https_only() {
+        let config = parse(&["--remote", "https://example.com/app"]).unwrap();
+        assert!(config.remote);
+        assert!(!config.fullscreen);
+        assert_eq!(config.open.as_str(), "https://example.com/app");
+        for url in [
+            "http://example.com",
+            "file:///etc/passwd",
+            "https://user:secret@example.com/",
+            "https://velarium.localhost/",
+            "https://test.velarium.localhost:8443/",
+            "https://velarium.localhost./",
+        ] {
+            assert!(parse(&["--remote", url]).is_err());
+        }
+    }
+
+    #[test]
+    fn fullscreen_is_opt_in() {
+        let config = parse(&["--remote", "https://example.com", "--fullscreen"]).unwrap();
+        assert!(config.fullscreen);
+    }
+
+    #[test]
+    fn remote_rejects_local_options() {
+        assert!(parse(&[
+            "--remote",
+            "https://example.com",
+            "--open",
+            "https://example.com"
+        ])
+        .is_err());
+        assert!(parse(&[
+            "--remote",
+            "https://example.com",
+            "--remote",
+            "https://example.org"
+        ])
+        .is_err());
+        assert!(parse(&[
+            "--remote",
+            "https://example.com",
+            "--grant",
+            "https://velarium.localhost=runtime.info"
+        ])
+        .is_err());
+    }
 }

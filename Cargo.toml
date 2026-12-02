@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/velarium-core", "crates/velarium-cli", "crates/velarium-ipc"]
+members = ["crates/velarium-core", "crates/velarium-cli", "crates/velarium-ipc", "crates/velarium-bundle"]
 # The Servo host is its own workspace (host/Cargo.toml).
 exclude = ["host"]
 resolver = "2"
