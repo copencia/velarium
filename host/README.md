@@ -17,6 +17,8 @@ The options are:
 - `--grant ORIGIN=CAPABILITY`: allow an origin to use a capability. Repeatable. Nothing is granted by default.
 - `--open URL`: the page to open, which must be on a served origin. Defaults to the first served origin.
 
+- `--fullscreen`: request borderless fullscreen on the current monitor. Windowed mode remains default. This is not a security boundary or kiosk lockdown.
+
 ## Acceptance
 
 The `Servo host experimental` workflow runs three smoke tests under Xvfb with openbox. All read their results back from the page's DOM:
