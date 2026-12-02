@@ -17,6 +17,9 @@ The options are:
 - `--grant ORIGIN=CAPABILITY`: allow an origin to use a capability. Repeatable. Nothing is granted by default.
 - `--open URL`: the page to open, which must be on a served origin. Defaults to the first served origin.
 
+- `--fullscreen`: request borderless fullscreen; default remains windowed. Not kiosk lockdown.
+- `--remote HTTPS_URL`: experimental HTTPS mode without native IPC or local mounts. Navigation confinement and production credential use are not qualified.
+
 ## Acceptance
 
 The `Servo host experimental` workflow runs three smoke tests under Xvfb with openbox. All read their results back from the page's DOM:

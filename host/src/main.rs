@@ -227,6 +227,7 @@ struct Config {
     policy: Policy,
     open: Url,
     remote: bool,
+    fullscreen: bool,
 }
 
 struct App {
@@ -260,7 +261,12 @@ impl ApplicationHandler<Event> for App {
                 .create_window(
                     Window::default_attributes()
                         .with_title("Velarium — experimental Servo host")
-                        .with_inner_size(winit::dpi::LogicalSize::new(900, 640)),
+                        .with_inner_size(winit::dpi::LogicalSize::new(900, 640))
+                        .with_fullscreen(
+                            self.config
+                                .fullscreen
+                                .then_some(winit::window::Fullscreen::Borderless(None)),
+                        ),
                 )
                 .expect("create window"),
         );
@@ -491,9 +497,9 @@ impl ApplicationHandler<Event> for App {
 }
 
 const USAGE: &str = "usage: velarium-host --serve ORIGIN=DIR [--serve ORIGIN=DIR ...] \
-    [--grant ORIGIN=CAPABILITY ...] [--open URL]\n\
+    [--grant ORIGIN=CAPABILITY ...] [--open URL] [--fullscreen]\n\
     ORIGIN must be https://velarium.localhost or https://<name>.velarium.localhost.\n\
-    --open defaults to the first served origin; it must be on a served origin.\n    Experimental: --remote HTTPS_URL (no local mounts or native IPC).";
+    --open defaults to the first served origin; it must be on a served origin.\n    Experimental: --remote HTTPS_URL [--fullscreen] (no local mounts or native IPC).";
 
 fn split_pair(value: Option<String>) -> Result<(String, String), String> {
     let value = value.ok_or(USAGE)?;
@@ -507,6 +513,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Config, String> 
     let mut policy = Policy::new();
     let mut open = None;
     let mut remote = None;
+    let mut fullscreen = false;
     let mut grants = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -526,6 +533,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Config, String> 
                 policy = policy.grant(origin, capability);
             }
             "--open" => open = Some(args.next().ok_or(USAGE)?),
+            "--fullscreen" => fullscreen = true,
             "--remote" => {
                 if remote.is_some() {
                     return Err("duplicate --remote".into());
@@ -545,7 +553,10 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Config, String> 
             || url.host_str().is_none()
             || !url.username().is_empty()
             || url.password().is_some()
-            || Origin::from_url(url.as_str()).is_ok()
+            || url.host_str().is_some_and(|host| {
+                let host = host.trim_end_matches('.');
+                host == "velarium.localhost" || host.ends_with(".velarium.localhost")
+            })
         {
             return Err(
                 "remote URL must be HTTPS with no credentials or virtual app origin".into(),
@@ -556,6 +567,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Config, String> 
             policy,
             open: url,
             remote: true,
+            fullscreen,
         });
     }
     let first = first.ok_or(USAGE)?;
@@ -572,6 +584,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Config, String> 
         policy,
         open,
         remote: false,
+        fullscreen,
     })
 }
 
@@ -610,15 +623,24 @@ mod remote_tests {
     fn remote_is_explicit_and_https_only() {
         let config = parse(&["--remote", "https://example.com/app"]).unwrap();
         assert!(config.remote);
+        assert!(!config.fullscreen);
         assert_eq!(config.open.as_str(), "https://example.com/app");
         for url in [
             "http://example.com",
             "file:///etc/passwd",
             "https://user:secret@example.com/",
             "https://velarium.localhost/",
+            "https://test.velarium.localhost:8443/",
+            "https://velarium.localhost./",
         ] {
             assert!(parse(&["--remote", url]).is_err());
         }
+    }
+
+    #[test]
+    fn fullscreen_is_opt_in() {
+        let config = parse(&["--remote", "https://example.com", "--fullscreen"]).unwrap();
+        assert!(config.fullscreen);
     }
 
     #[test]
