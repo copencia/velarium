@@ -11,6 +11,7 @@ name = "velarium"
 path = "src/main.rs"
 
 [dependencies]
+velarium-bundle = { path = "../velarium-bundle" }
 velarium-core = { path = "../velarium-core" }
 
 [lints]
