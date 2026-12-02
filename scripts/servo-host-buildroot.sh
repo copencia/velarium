@@ -15,6 +15,10 @@ sysroot="$("$cc" -print-sysroot)"
 test -d "$sysroot/usr/include"
 test -d "$sysroot/usr/lib"
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$cc"
+export HOST_CC=/usr/bin/gcc
+export HOST_CXX=/usr/bin/g++
+export HOST_AR=/usr/bin/ar
+export HOST_PKG_CONFIG=/usr/bin/pkg-config
 export CC_x86_64_unknown_linux_gnu="$cc"
 export CXX_x86_64_unknown_linux_gnu="$cxx"
 export AR_x86_64_unknown_linux_gnu="$ar"
@@ -46,6 +50,25 @@ rustc --target x86_64-unknown-linux-gnu -C "linker=$cc" -C target-cpu=x86-64 "$t
 readelf -l -d -V "$tmp/rust-probe"
 # Explicit opt-in: preflight alone must never claim a Servo build.
 if [[ "${VELARIUM_TARGET_COMPILE:-0}" != 1 ]]; then echo "Preflight complete; Servo not compiled"; exit 0; fi
+# cc-rs uses HOST_CC for host dependencies, even when the triples match.
+# Explicit host linker isolation also prevents Cargo build scripts and proc macros
+# from picking up the target linker. A wrapper selects the linker by explicit --target.
+wrapper="$tmp/rustc-wrapper"
+cat > "$wrapper" <<'WRAPPER'
+#!/usr/bin/env bash
+set -euo pipefail
+compiler="$1"; shift
+target=false
+for arg in "$@"; do
+  if [[ "$arg" == --target || "$arg" == --target=* ]]; then target=true; break; fi
+done
+if ! $target; then
+  exec "$compiler" "$@" -C linker=/usr/bin/gcc
+fi
+exec "$compiler" "$@"
+WRAPPER
+chmod +x "$wrapper"
+export RUSTC_WRAPPER="$wrapper"
 cargo build --locked --target x86_64-unknown-linux-gnu --bin velarium-host
 binary="$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/debug/velarium-host"
 test -x "$binary"
