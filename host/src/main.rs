@@ -589,6 +589,14 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Config, String> 
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    if std::env::args().len() == 2 && std::env::args().nth(1).as_deref() == Some("--version") {
+        println!(
+            "velarium-host {} (Servo 0.8.0; {})",
+            env!("CARGO_PKG_VERSION"),
+            option_env!("VELARIUM_BUILD_REVISION").unwrap_or("unknown revision")
+        );
+        return Ok(());
+    }
     let config = match parse_args(std::env::args().skip(1)) {
         Ok(config) => config,
         Err(message) => {
