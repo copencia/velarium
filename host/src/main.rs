@@ -226,6 +226,7 @@ struct Config {
     apps: Rc<AppOrigins>,
     policy: Policy,
     open: Url,
+    fullscreen: bool,
 }
 
 struct App {
@@ -259,7 +260,12 @@ impl ApplicationHandler<Event> for App {
                 .create_window(
                     Window::default_attributes()
                         .with_title("Velarium — experimental Servo host")
-                        .with_inner_size(winit::dpi::LogicalSize::new(900, 640)),
+                        .with_inner_size(winit::dpi::LogicalSize::new(900, 640))
+                        .with_fullscreen(
+                            self.config
+                                .fullscreen
+                                .then_some(winit::window::Fullscreen::Borderless(None)),
+                        ),
                 )
                 .expect("create window"),
         );
@@ -482,7 +488,7 @@ impl ApplicationHandler<Event> for App {
 }
 
 const USAGE: &str = "usage: velarium-host --serve ORIGIN=DIR [--serve ORIGIN=DIR ...] \
-    [--grant ORIGIN=CAPABILITY ...] [--open URL]\n\
+    [--grant ORIGIN=CAPABILITY ...] [--open URL] [--fullscreen]\n\
     ORIGIN must be https://velarium.localhost or https://<name>.velarium.localhost.\n\
     --open defaults to the first served origin; it must be on a served origin.";
 
@@ -497,6 +503,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Config, String> 
     let mut first = None;
     let mut policy = Policy::new();
     let mut open = None;
+    let mut fullscreen = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--serve" => {
@@ -514,6 +521,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Config, String> 
                 policy = policy.grant(origin, capability);
             }
             "--open" => open = Some(args.next().ok_or(USAGE)?),
+            "--fullscreen" => fullscreen = true,
             "-h" | "--help" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
@@ -531,6 +539,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Config, String> 
         apps: Rc::new(apps),
         policy,
         open,
+        fullscreen,
     })
 }
 
