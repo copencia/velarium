@@ -547,7 +547,9 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Config, String> 
             || url.password().is_some()
             || Origin::from_url(url.as_str()).is_ok()
         {
-            return Err("remote URL must be HTTPS with no credentials or virtual app origin".into());
+            return Err(
+                "remote URL must be HTTPS with no credentials or virtual app origin".into(),
+            );
         }
         return Ok(Config {
             apps: Rc::new(apps),
@@ -621,8 +623,26 @@ mod remote_tests {
 
     #[test]
     fn remote_rejects_local_options() {
-        assert!(parse(&["--remote", "https://example.com", "--open", "https://example.com"]).is_err());
-        assert!(parse(&["--remote", "https://example.com", "--remote", "https://example.org"]).is_err());
-        assert!(parse(&["--remote", "https://example.com", "--grant", "https://velarium.localhost=runtime.info"]).is_err());
+        assert!(parse(&[
+            "--remote",
+            "https://example.com",
+            "--open",
+            "https://example.com"
+        ])
+        .is_err());
+        assert!(parse(&[
+            "--remote",
+            "https://example.com",
+            "--remote",
+            "https://example.org"
+        ])
+        .is_err());
+        assert!(parse(&[
+            "--remote",
+            "https://example.com",
+            "--grant",
+            "https://velarium.localhost=runtime.info"
+        ])
+        .is_err());
     }
 }
