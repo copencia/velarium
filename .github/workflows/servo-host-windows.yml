@@ -114,6 +114,20 @@ jobs:
           if (Test-Path $samples) { Get-Content $samples | Add-Content artifacts\build-resources.txt }
           Get-Content artifacts\build-resources.txt
           if ($code -ne 0) { throw "build failed with exit code $code" }
+      - name: Stage portable Windows x64 host
+        run: |
+          New-Item -ItemType Directory -Path portable | Out-Null
+          foreach ($file in 'velarium-host.exe', 'libEGL.dll', 'libGLESv2.dll') {
+            Copy-Item "host/target/debug/$file" portable -ErrorAction Stop
+          }
+          Copy-Item fixtures/m1 portable/fixture -Recurse -ErrorAction Stop
+          Copy-Item LICENSE, LICENSE-APACHE portable -ErrorAction Stop
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: velarium-windows-x64-portable
+          path: portable/
+          if-no-files-found: error
+          retention-days: 14
       - name: Host checks and unit tests
         env:
           SCCACHE_GHA_ENABLED: 'true'
