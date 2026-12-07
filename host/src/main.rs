@@ -499,7 +499,7 @@ impl ApplicationHandler<Event> for App {
 const USAGE: &str = "usage: velarium-host --serve ORIGIN=DIR [--serve ORIGIN=DIR ...] \
     [--grant ORIGIN=CAPABILITY ...] [--open URL] [--fullscreen]\n\
     ORIGIN must be https://velarium.localhost or https://<name>.velarium.localhost.\n\
-    --open defaults to the first served origin; it must be on a served origin.\n    Experimental: --remote HTTPS_URL [--fullscreen] (no local mounts or native IPC).";
+    --open defaults to the first served origin; it must be on a served origin.\n    Experimental: --remote HTTP_OR_HTTPS_URL [--fullscreen] (no local mounts or native IPC).";
 
 fn split_pair(value: Option<String>) -> Result<(String, String), String> {
     let value = value.ok_or(USAGE)?;
@@ -549,7 +549,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Config, String> 
             return Err("--remote cannot be combined with --serve, --grant or --open".into());
         }
         let url = Url::parse(&remote).map_err(|_| "invalid remote URL")?;
-        if url.scheme() != "https"
+        if !matches!(url.scheme(), "http" | "https")
             || url.host_str().is_none()
             || !url.username().is_empty()
             || url.password().is_some()
@@ -559,7 +559,8 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Config, String> 
             })
         {
             return Err(
-                "remote URL must be HTTPS with no credentials or virtual app origin".into(),
+                "remote URL must use HTTP or HTTPS with no credentials or virtual app origin"
+                    .into(),
             );
         }
         return Ok(Config {
@@ -628,15 +629,19 @@ mod remote_tests {
     }
 
     #[test]
-    fn remote_is_explicit_and_https_only() {
+    fn remote_accepts_http_and_https() {
         let config = parse(&["--remote", "https://example.com/app"]).unwrap();
         assert!(config.remote);
         assert!(!config.fullscreen);
         assert_eq!(config.open.as_str(), "https://example.com/app");
+        let config = parse(&["--remote", "http://192.168.1.10:3000/"]).unwrap();
+        assert!(config.remote);
+        assert_eq!(config.open.as_str(), "http://192.168.1.10:3000/");
         for url in [
-            "http://example.com",
+            "ftp://example.com/",
             "file:///etc/passwd",
             "https://user:secret@example.com/",
+            "http://velarium.localhost/",
             "https://velarium.localhost/",
             "https://test.velarium.localhost:8443/",
             "https://velarium.localhost./",

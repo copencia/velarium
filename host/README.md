@@ -18,7 +18,7 @@ The options are:
 - `--open URL`: the page to open, which must be on a served origin. Defaults to the first served origin.
 
 - `--fullscreen`: request borderless fullscreen; default remains windowed. Not kiosk lockdown.
-- `--remote HTTPS_URL`: experimental HTTPS mode without native IPC or local mounts. Navigation confinement and production credential use are not qualified.
+- `--remote HTTP_OR_HTTPS_URL`: experimental remote mode without native IPC or local mounts. HTTP sends PINs and session traffic unencrypted. Navigation confinement and production credential use are not qualified.
 
 ## Acceptance
 
